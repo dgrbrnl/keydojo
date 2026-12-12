@@ -32,6 +32,10 @@ and spaced repetition so what you learn stays.
   your own files, this week against the last, and your j/k runs.
 - **Your own mappings** (`:KeyDojoMaps`): the description of one of your
   leader mappings, you type its keys.
+- **Your plugins**: lessons for nvim-surround (`ysiw"` `ds"` `cs"'` `yss)`),
+  shown only when it is installed; its keys are its own while they run.
+- **Progress on several machines**: saving merges with what is in the file;
+  `:KeyDojoMerge {file}` brings in another machine's (newest exercise wins).
 - **Windows lab** (`:KeyDojoLab`): splits, files, the alternate file,
   `:vimgrep`, `:cn`, `:cdo`, in a real tab with three scratch files.
 - **Fresh exercises**: made on the spot so a session isn't always the same
@@ -133,7 +137,7 @@ so it never looks like the cursor; edit exercises show the text you want.
   cmd = { "KeyDojo", "KeyDojoTopic", "KeyDojoReview", "KeyDojoDrill", "KeyDojoHere", "KeyDojoStats" },
   keys = { { "<Leader>zk", "<Cmd>KeyDojo<CR>", desc = "Practise vim keys" } },
   opts = {}, -- file, daily_size = 10, remind = false, track = false, dim = 60,
-             -- breathe = 1.6, timer = true, watch_first = true
+             -- breathe = 1.6, timer = true, watch_first = true, animate = true
 }
 ```
 

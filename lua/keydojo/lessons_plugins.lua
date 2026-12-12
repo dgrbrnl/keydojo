@@ -1,0 +1,80 @@
+-- Lessons for plugins you may have: shown only when the plugin is there
+-- (`requires`: the module to load). While one runs, the keys in
+-- `free_keys` are the plugin's (keydojo otherwise makes remapped keys
+-- Neovim's own in the practice buffer). Not part of the progression.
+return {
+  {
+    id = "plug_surround",
+    title = "Plugin: nvim-surround",
+    requires = "nvim-surround",
+    free_keys = { "y", "d", "c" },
+    intro = {
+      "nvim-surround adds, changes and deletes pairs around text: ys{motion}{char}",
+      'adds (ysiw" quotes a word), yss{char} the whole line, ds{char} deletes a',
+      "pair, cs{old}{new} changes it. A closing bracket adds no spaces, an opening one does.",
+    },
+    keys = {
+      { 'ysiw"', "quote the word" },
+      { "yss)", "the line in ( )" },
+      { 'ds"', "delete the quotes" },
+      { "cs\"'", "\" quotes to ' quotes" },
+    },
+    exercises = {
+      {
+        id = "plug_surround.add",
+        kind = "edit",
+        lang = "lua",
+        goal = "Put the word in double quotes",
+        text = "local name = {c}value",
+        expected = 'local name = "value"',
+        solution = 'ysiw"',
+        why = 'ys adds a pair around a motion: iw is the word, " the pair.',
+        hint = "ys, the object, the character",
+      },
+      {
+        id = "plug_surround.delete",
+        kind = "edit",
+        lang = "lua",
+        goal = "Take the quotes away",
+        text = 'x = "he{c}llo"',
+        expected = "x = hello",
+        solution = 'ds"',
+        why = "ds and the pair's character deletes the pair around the cursor.",
+        hint = "d, s, the quote",
+      },
+      {
+        id = "plug_surround.change",
+        kind = "edit",
+        lang = "lua",
+        goal = "Make the double quotes single",
+        text = 'x = "he{c}llo"',
+        expected = "x = 'hello'",
+        solution = "cs\"'",
+        why = "cs, the old pair, the new one.",
+        hint = "c, s, old, new",
+      },
+      {
+        id = "plug_surround.line",
+        kind = "edit",
+        lang = "lua",
+        goal = "Wrap the whole line in parentheses",
+        text = "{c}return value",
+        expected = "(return value)",
+        solution = "yss)",
+        why = "yss surrounds the line; ) with no spaces inside.",
+        hint = "yss and the closing bracket",
+      },
+      {
+        id = "plug_surround.bracket",
+        kind = "edit",
+        lang = "lua",
+        goal = "Make the parentheses square brackets",
+        text = "call({c}a)",
+        expected = "call[a]",
+        solution = "cs)]",
+        why = "cs ) ] swaps the pair; closing brackets add no spaces.",
+        hint = "cs, the old bracket, the new one",
+      },
+    },
+  },
+}

@@ -65,6 +65,12 @@ registers in depth, repeating and history, more text objects, visual power.
     files: Ctrl-w v/s/l/o/c, :e, Ctrl-^, :sp, :vimgrep, :cn, :cdo. In the
     lab: q quits, ? shows the answer, Enter next, r again.
 
+:KeyDojoMerge {file}                                           *:KeyDojoMerge*
+    Merge another machine's progress file into this one: each exercise
+    from whichever practised it last, day counts the larger. Saving always
+    merges with what is in the file, so two Neovims don't overwrite each
+    other.
+
 :KeyDojoStats                                                  *:KeyDojoStats*
     Streak, this week and the one before, how close to the shortest way
     you are, what is fluent, the last 12 weeks, each topic, the weakest.
@@ -153,6 +159,7 @@ j), "find" (l l l l), "words". A key coach can call it.
       remind = false,   -- true: once a day, say what is due
       dim = 60,         -- how much the editor behind is dimmed (0: off)
       track = false,    -- count the key families you use in real editing
+      animate = true,   -- false: no breathing target, no hopping ghost
       breathe = 1.6,    -- seconds a breath of the target (false: still)
       timer = true,     -- a clock per exercise (false: none)
       watch_first = true, -- play a new exercise before your turn

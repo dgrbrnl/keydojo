@@ -755,6 +755,17 @@ lib.run(function()
   end
   lib.check(":KeyDojoDrill keys: exercises that use counts", all_counts, #kd_items)
 
+  -- the day brings 2 exercises for the keys you miss (ones you have seen)
+  for _, ex in ipairs(lessons[1].exercises) do
+    store.record(ex.id, "perfect", 1, 1)
+  end
+  local dw = session.daily()
+  local weak_n = 0
+  for _, it in ipairs(dw) do
+    weak_n = weak_n + (it.weak and 1 or 0)
+  end
+  lib.check("daily: 2 for the keys you miss", weak_n == 2, weak_n)
+
   -- the result says which keys you left out
   local tcd, excd = session.find("counts.down")
   store.load().intro[tcd.id] = true
@@ -877,22 +888,22 @@ lib.run(function()
 
   -- the windows lab: every task done with its shortest way
   local lab = require("keydojo.lab")
-  local st = lab.start()
+  local lab_st = lab.start()
   local bad_lab = {}
   for i, t in ipairs(lab.tasks) do
     vim.api.nvim_feedkeys(vim.keycode(t.solution), "tx", false)
     vim.wait(600, function()
-      return st.done
+      return lab_st.done
     end, 20)
-    if not st.done or st.grades[i] ~= "perfect" then
-      bad_lab[#bad_lab + 1] = t.id .. " keys " .. st.keys .. " typed " .. table.concat(st.typed)
+    if not lab_st.done or lab_st.grades[i] ~= "perfect" then
+      bad_lab[#bad_lab + 1] = t.id .. " keys " .. lab_st.keys .. " typed " .. table.concat(lab_st.typed)
     end
     if i < #lab.tasks then
       vim.api.nvim_feedkeys(vim.keycode("<CR>"), "tx", false)
       vim.wait(30)
     end
   end
-  local card_ok = vim.api.nvim_win_is_valid(st.card)
+  local card_ok = vim.api.nvim_win_is_valid(lab_st.card)
   lab.close()
   lib.check("lab: its card stays through every task", card_ok)
   lib.check(
@@ -901,23 +912,80 @@ lib.run(function()
     vim.inspect(bad_lab)
   )
 
+  -- progress from two machines, merged
+  local m = store.merge({
+    exercises = {
+      a = { box = 3, last = "2026-12-10", attempts = 4 },
+      b = { box = 1, last = "2026-12-12", attempts = 1 },
+    },
+    days = { ["2026-12-12"] = { n = 5, perfect = 2, keys = 10, par = 8 } },
+    intro = { counts = true },
+    sprint = { best = 7 },
+  }, {
+    exercises = { a = { box = 4, last = "2026-12-11", attempts = 5 }, c = { box = 2, last = "2026-12-01" } },
+    days = { ["2026-12-12"] = { n = 3, perfect = 3, keys = 6, par = 6 }, ["2026-12-11"] = { n = 1 } },
+    intro = { words = true },
+    sprint = { best = 9 },
+  })
+  lib.check(
+    "merge: newest exercise wins, days by the larger count, intros and best sprint kept",
+    m.exercises.a.box == 4
+      and m.exercises.b.box == 1
+      and m.exercises.c.box == 2
+      and m.days["2026-12-12"].n == 5
+      and m.days["2026-12-12"].perfect == 3
+      and m.days["2026-12-11"].n == 1
+      and m.intro.counts
+      and m.intro.words
+      and m.sprint.best == 9,
+    vim.inspect(m)
+  )
+  -- save keeps what another Neovim wrote meanwhile
+  vim.fn.delete(vim.g.keydojo_file)
+  store.reset_cache()
+  store.record("one.a", "perfect", 1, 1)
+  local other = vim.json.decode(table.concat(vim.fn.readfile(vim.g.keydojo_file), "\n"))
+  other.exercises["two.b"] = { box = 2, last = store.today(), attempts = 1 }
+  vim.fn.writefile({ vim.json.encode(other) }, vim.g.keydojo_file)
+  store.record("one.c", "good", 2, 1)
+  local back = vim.json.decode(table.concat(vim.fn.readfile(vim.g.keydojo_file), "\n"))
+  lib.check(
+    "save merges with the file: nothing of the other Neovim lost",
+    back.exercises["two.b"] and back.exercises["one.a"] and back.exercises["one.c"],
+    vim.inspect(back.exercises)
+  )
+
+  -- plugin lessons: well formed; shown only when the plugin is there
+  local plug = require("keydojo.lessons_plugins")
+  local plug_ok = #plug > 0
+  for _, t in ipairs(plug) do
+    plug_ok = plug_ok and t.requires and #t.exercises >= 3
+    for _, ex in ipairs(t.exercises) do
+      plug_ok = plug_ok and ex.solution and engine.parse(ex).expected ~= nil
+    end
+  end
+  lib.check(
+    "plugin lessons: well formed, hidden without the plugin",
+    plug_ok and #session.plugin_topics() == 0 and session.find("plug_surround.add") ~= nil
+  )
+
   -- the daily reminder: once, only before practising today
   vim.fn.delete(vim.g.keydojo_file)
   store.reset_cache()
   local kd = require("keydojo")
-  local r1 = kd.reminder()
-  local said = {}
+  local first_text = kd.reminder()
+  local notified = {}
   local notify = vim.notify
-  vim.notify = function(m)
-    said[#said + 1] = m
+  vim.notify = function(msg)
+    notified[#notified + 1] = msg
   end
   kd.remind()
   kd.remind()
   vim.notify = notify
   lib.check(
     "reminder: once a day, says what is next",
-    r1 and r1:find("Counts and lines", 1, true) and #said == 1 and kd.reminder() == nil,
-    vim.inspect({ r1, said })
+    first_text and first_text:find("Counts and lines", 1, true) and #notified == 1 and kd.reminder() == nil,
+    vim.inspect({ first_text, notified })
   )
 
   -- stats

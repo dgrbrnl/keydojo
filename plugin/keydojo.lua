@@ -27,9 +27,10 @@ end, {
   nargs = "?",
   desc = "Practise one topic",
   complete = function()
+    local s = require("keydojo.session")
     return vim.tbl_map(function(t)
       return t.id
-    end, require("keydojo.session").topics())
+    end, vim.list_extend(vim.list_slice(s.topics()), s.plugin_topics()))
   end,
 })
 
@@ -58,6 +59,11 @@ end, { desc = "Quiz on your own leader mappings" })
 vim.api.nvim_create_user_command("KeyDojoLab", function()
   require("keydojo.lab").start()
 end, { desc = "Windows, files and quickfix, in a real tab" })
+
+vim.api.nvim_create_user_command("KeyDojoMerge", function(o)
+  local ok = require("keydojo.store").merge_file(o.args)
+  vim.notify(ok and "keydojo: progress merged" or ("keydojo: can't read " .. o.args), vim.log.levels.INFO)
+end, { nargs = 1, complete = "file", desc = "Merge another machine's progress file into this one" })
 
 vim.api.nvim_create_user_command("KeyDojoStats", function()
   require("keydojo").stats()

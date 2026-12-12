@@ -14,7 +14,7 @@ function M.check(label, ok, detail)
   if not ok then
     fails = fails + 1
   end
-  io.stdout:write(
+  io.write(
     (ok and "PASS " or "FAIL ")
       .. text(label)
       .. ((not ok and detail ~= nil) and (" -- " .. text(detail)) or "")
@@ -24,7 +24,7 @@ function M.check(label, ok, detail)
 end
 
 function M.skip(label, why)
-  io.stdout:write("SKIP " .. text(label) .. (why and (" -- " .. text(why)) or "") .. "\n")
+  io.write("SKIP " .. text(label) .. (why and (" -- " .. text(why)) or "") .. "\n")
 end
 
 -- a scratch directory for stats files (never the real ones)
@@ -37,7 +37,7 @@ function M.run(fn)
   if not ok then
     M.check("test script", false, err)
   end
-  io.stdout:write(("%d checks, %d failed\n"):format(total, fails))
+  io.write(("%d checks, %d failed\n"):format(total, fails))
   vim.cmd("cquit " .. math.min(fails, 255))
 end
 

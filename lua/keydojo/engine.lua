@@ -117,6 +117,12 @@ local function ghost_show(path, label)
   if #path == 0 then
     return
   end
+  if not M.ghost_ms then -- (no animation: the whole path at once)
+    for j = 1, #path - 1 do
+      ghost_at(path[j], "KeyDojoTrail")
+    end
+    return ghost_at(path[#path], "KeyDojoGhost", label)
+  end
   local i = 0
   local from = vim.api.nvim_win_get_cursor(ui.win)
   local tick = vim.b[ui.buf].changedtick
@@ -158,7 +164,11 @@ local function pulse_stop()
     pulse = nil
   end
   if M.colors then -- (back to solid)
-    vim.api.nvim_set_hl(0, "KeyDojoTarget", { bg = M.colors.orange, fg = M.colors.bg, bold = true })
+    vim.api.nvim_set_hl(
+      0,
+      "KeyDojoTarget",
+      { bg = M.colors.orange, fg = M.colors.bg, bold = true, underline = true, sp = M.colors.bg }
+    )
   end
 end
 M.pulse_stop = pulse_stop
@@ -187,6 +197,8 @@ local function pulse_start()
         bg = mix(c.orange, c.bg, f),
         fg = f > 0.55 and c.bg or c.orange, -- (readable on dark and on bright)
         bold = true,
+        underline = true,
+        sp = f > 0.55 and c.bg or c.orange,
       })
     end)
   )
@@ -201,7 +213,8 @@ local function hl()
     val.default = true
     vim.api.nvim_set_hl(0, name, val)
   end
-  set("KeyDojoTarget", { bg = orange, fg = bg, bold = true })
+  -- (underlined too: the shape tells it apart, not only the colour)
+  set("KeyDojoTarget", { bg = orange, fg = bg, bold = true, underline = true, sp = bg })
   -- a line: amber mixed into the background, the text still readable
   M.colors = { orange = orange, bg = bg }
   set("KeyDojoTargetLine", { bg = mix(orange, bg, 0.28) })
@@ -432,7 +445,9 @@ local function show_task()
   local ex, par = ui.ex, M.par(ui.ex)
   local item = ui.session.items[ui.i]
   local goal = { { ex.goal, "KeyDojoGoal" } }
-  if item.review then
+  if item.weak then
+    goal[#goal + 1] = { "  ◆ keys you miss", "KeyDojoMeh" }
+  elseif item.review then
     goal[#goal + 1] = { "  ↻ review", "KeyDojoMeh" }
   end
   local rows = { spread(goal, dots()) }
@@ -1273,6 +1288,19 @@ start_item = function(retry)
   ui.counting = false
   vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
   vim.wo[ui.win].number, vim.wo[ui.win].relativenumber, vim.wo[ui.win].cursorline = true, true, true
+  -- a plugin's lesson: its keys are its own (the remapped-key fix off for
+  -- them), the plugin loaded; any other lesson: Neovim's own keys again
+  for _, m in ipairs(ui.own or {}) do
+    vim.keymap.set(m[1], m[2], m[2], { buffer = ui.buf, nowait = true })
+  end
+  if item.ex.requires or item.topic.requires then
+    pcall(require, item.ex.requires or item.topic.requires)
+    for _, k in ipairs(item.ex.free_keys or item.topic.free_keys or {}) do
+      for _, mode in ipairs({ "n", "x", "o" }) do
+        pcall(vim.keymap.del, mode, k, { buffer = ui.buf })
+      end
+    end
+  end
   ui.demo, ui.note, ui.demo_steps, ui.demo_i, ui.guide = nil, nil, nil, nil, nil
   ui.deadline = nil
   ghost_clear()
@@ -1455,6 +1483,8 @@ function M.run(session)
       if d.lhs and not (d.desc or ""):match("%-default") then
         local lhs = ({ ["<"] = "<lt>", ["|"] = "<Bar>" })[k] or k
         vim.keymap.set(mode, lhs, lhs, { buffer = buf, nowait = true })
+        ui.own = ui.own or {}
+        ui.own[#ui.own + 1] = { mode, lhs }
         if mode == "n" then
           ui.own_maps = ui.own_maps or {}
           ui.own_maps[lhs] = true

@@ -11,15 +11,27 @@ local store = require("keydojo.store")
 local lessons = require("keydojo.lessons")
 local M = {}
 
-M.daily_size, M.daily_reviews, M.daily_fresh = 10, 6, 2
+M.daily_size, M.daily_reviews, M.daily_fresh, M.daily_weak = 10, 6, 2, 2
 M.topic_done = 0.8
 
 function M.topics()
   return lessons
 end
 
+-- Topics for plugins you have (their `requires` loads): outside the
+-- progression, there to practise.
+function M.plugin_topics()
+  local out = {}
+  for _, t in ipairs(require("keydojo.lessons_plugins")) do
+    if pcall(require, t.requires) then
+      out[#out + 1] = t
+    end
+  end
+  return out
+end
+
 function M.find(id)
-  for _, t in ipairs(lessons) do
+  for _, t in ipairs(vim.list_extend(vim.list_slice(lessons), require("keydojo.lessons_plugins"))) do
     for _, ex in ipairs(t.exercises) do
       if ex.id == id then
         return t, ex
@@ -85,6 +97,20 @@ function M.daily(size)
   local taken = {}
   for _, it in ipairs(items) do
     taken[it.ex.id] = true
+  end
+  -- the key families you miss most: two exercises that use them
+  local weak_items = M.drill_keys(true)
+  local added = 0
+  for _, it in ipairs(weak_items) do
+    if added >= M.daily_weak or #items >= size then
+      break
+    end
+    if not taken[it.ex.id] and store.get(it.ex.id) then
+      it.review, it.weak = true, true
+      items[#items + 1] = it
+      taken[it.ex.id] = true
+      added = added + 1
+    end
   end
   local function add_from(topic)
     for _, ex in ipairs(topic.exercises) do
@@ -161,9 +187,16 @@ function M.drill(kind)
 end
 
 -- The key coach (or anything watching your real editing) says which
--- habit it saw: "counts" (j j j j), "find" (l l l l, w w w), "words": the
+-- habit it saw: "counts" (j j j j, dd dd dd), "find" (l l l l), "words",
+-- "line" ($a instead of A), "ops" (x x x instead of dw): the
 -- exercises for it come back today (up to 3, once a day per habit).
-M.coach_topics = { counts = { "counts" }, find = { "find", "line" }, words = { "words" } }
+M.coach_topics = {
+  counts = { "counts" },
+  find = { "find", "line" },
+  words = { "words" },
+  line = { "line", "insert" },
+  ops = { "operators", "objects" },
+}
 
 function M.flag(kind)
   local d = store.load()
@@ -227,7 +260,8 @@ end
 
 -- Drill the key families you miss most: exercises whose shortest way uses
 -- them, the ones you know least first.
-function M.drill_keys()
+-- (seen_only: only exercises you have done before)
+function M.drill_keys(seen_only)
   local weak = require("keydojo.keys").weakest(3)
   local want = {}
   for _, w in ipairs(weak) do
@@ -241,7 +275,7 @@ function M.drill_keys()
       for f in pairs(want) do
         hit = hit or uses[f] == true
       end
-      if hit then
+      if hit and (not seen_only or store.get(ex.id)) then
         local e = store.get(ex.id)
         pool[#pool + 1] = { topic = t, ex = ex, review = e ~= nil, box = e and e.box or 0, r = math.random() }
       end

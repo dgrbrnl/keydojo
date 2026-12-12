@@ -18,19 +18,21 @@ local function path()
   return vim.g.keydojo_file or (vim.fn.stdpath("data") .. "/keydojo.json")
 end
 
+local function read(file)
+  local f = io.open(file, "r")
+  if not f then
+    return nil
+  end
+  local ok, d = pcall(vim.json.decode, f:read("*a"))
+  f:close()
+  return ok and type(d) == "table" and d or nil
+end
+
 function M.load()
   if cache and cache.path == path() then
     return cache.data
   end
-  local data = {}
-  local f = io.open(path(), "r")
-  if f then
-    local ok, d = pcall(vim.json.decode, f:read("*a"))
-    f:close()
-    if ok and type(d) == "table" then
-      data = d
-    end
-  end
+  local data = read(path()) or {}
   data.exercises = data.exercises or vim.empty_dict()
   data.days = data.days or vim.empty_dict()
   data.intro = data.intro or vim.empty_dict()
@@ -39,12 +41,93 @@ function M.load()
   return data
 end
 
+-- Two records of progress as one (two machines, or this Neovim and the
+-- file another one wrote meanwhile): an exercise from whichever practised
+-- it last (more attempts on the same day); days, key families and usage
+-- the larger of each count; what was seen, seen; the best sprint. On a tie
+-- `b` wins (save passes what is in memory as b).
+function M.merge(a, b)
+  a, b = a or {}, b or {}
+  local out = {}
+  local function newer(x, y)
+    if not x then
+      return y
+    end
+    if not y then
+      return x
+    end
+    if (x.last or "") ~= (y.last or "") then
+      return (x.last or "") > (y.last or "") and x or y
+    end
+    return (x.attempts or 0) > (y.attempts or 0) and x or y -- (a tie: the second, the newer copy)
+  end
+  local function each(field, fn)
+    local t = vim.empty_dict()
+    for k in pairs(a[field] or {}) do
+      t[k] = true
+    end
+    for k in pairs(b[field] or {}) do
+      t[k] = true
+    end
+    local r = vim.empty_dict()
+    for k in pairs(t) do
+      r[k] = fn((a[field] or {})[k], (b[field] or {})[k])
+    end
+    out[field] = r
+  end
+  local function max_counts(x, y)
+    if not x or not y then
+      return x or y
+    end
+    local r = vim.empty_dict()
+    for k, v in pairs(x) do
+      r[k] = type(v) == "number" and math.max(v, tonumber(y[k]) or 0) or v
+    end
+    for k, v in pairs(y) do
+      if r[k] == nil then
+        r[k] = v
+      end
+    end
+    return r
+  end
+  each("exercises", newer)
+  each("days", max_counts)
+  each("keys", max_counts)
+  each("usage", max_counts)
+  each("intro", function(x, y)
+    return x or y
+  end)
+  each("flags", function(x, y)
+    if type(x) == "string" and type(y) == "string" then
+      return x > y and x or y
+    end
+    return x or y
+  end)
+  out.sprint = max_counts(a.sprint, b.sprint)
+  return out
+end
+
+-- Write the progress, merged with what is in the file now (another
+-- Neovim, or a sync, may have written to it since this one read it).
 function M.save()
+  local merged = M.merge(read(path()), M.load())
+  cache = { path = path(), data = merged }
   local f = io.open(path(), "w")
   if f then
-    f:write(vim.json.encode(M.load()))
+    f:write(vim.json.encode(merged))
     f:close()
   end
+end
+
+-- Bring in another machine's progress file (:KeyDojoMerge {file}).
+function M.merge_file(file)
+  local other = read(vim.fn.expand(file))
+  if not other then
+    return false
+  end
+  cache = { path = path(), data = M.merge(M.load(), other) }
+  M.save()
+  return true
 end
 
 function M.today(offset)

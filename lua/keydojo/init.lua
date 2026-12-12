@@ -18,6 +18,10 @@ function M.setup(opts)
       require("keydojo.engine")[k] = opts[k]
     end
   end
+  if opts.animate == false then -- (no breathing target, no hopping ghost)
+    require("keydojo.engine").breathe = false
+    require("keydojo.engine").ghost_ms = nil
+  end
   if opts.breathe ~= nil then -- (seconds a breath of the target; false: still)
     require("keydojo.engine").breathe = opts.breathe
   end
@@ -116,8 +120,9 @@ function M.topic(id)
   local function run(t)
     require("keydojo.engine").run({ items = session.topic(t), kind = "topic" })
   end
+  local all = vim.list_extend(vim.list_slice(session.topics()), session.plugin_topics())
   if id and id ~= "" then
-    for _, t in ipairs(session.topics()) do
+    for _, t in ipairs(all) do
       if t.id == id then
         return run(t)
       end
@@ -125,7 +130,7 @@ function M.topic(id)
     return vim.notify("keydojo: no topic " .. id, vim.log.levels.WARN)
   end
   local current = session.current()
-  vim.ui.select(session.topics(), {
+  vim.ui.select(all, {
     prompt = "Topic",
     format_item = function(t)
       local l, _, n = session.progress(t)
@@ -143,7 +148,7 @@ end
 function M.drill(kind)
   local session = require("keydojo.session")
   if kind == "keys" then -- (the key families you miss most)
-    local items, weak = session.drill_keys()
+    local items = session.drill_keys()
     if #items == 0 then
       return vim.notify("keydojo: no weak keys yet — practise a few days first", vim.log.levels.INFO)
     end

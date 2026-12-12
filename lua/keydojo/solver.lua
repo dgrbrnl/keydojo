@@ -73,9 +73,7 @@ local function weight(k, bracket)
     w = w + (cnt >= 4 and 2 or 1)
   elseif m == "%" and not bracket then
     w = w + 2
-  elseif m == "ge" then
-    w = w + 1
-  elseif m:match("^[fFtT]") and cnt >= 3 then
+  elseif m == "ge" or (m:match("^[fFtT]") and cnt >= 3) then
     w = w + 1
   end
   return w
