@@ -4,7 +4,7 @@ Practise Neovim's keys the way you would learn a language: a short lesson,
 then exercises in a real buffer, your keystrokes against the shortest way,
 and spaced repetition so what you learn stays.
 
-- **21 topics, 108 exercises**: counts and lines, words, start and end of the
+- **28 topics, 133 exercises**: counts and lines, words, start and end of the
   line, find on the line, new lines and changes, operators, text objects,
   search, paragraphs and brackets, the dot, visual mode, registers and
   macros, undo / numbers / substitute — then **on real code** (Lua, Python,
@@ -12,7 +12,12 @@ and spaced repetition so what you learn stays.
   blocks and methods (`[{` `]}` `]m` `di{` `>i{`), moving and indenting lines,
   rename and refactor (`*` `cgn` `:%s//new/g` `gUiw`), comments (`gcc` `gcip`),
   typing in code (`ea` `S` `ct;` `gi`); then marks and jumps (`Ctrl-o` `` `a ``
-  `'.` `gv`) and power edits (`:g/pat/d` `:%norm A;` `g Ctrl-a` `:sort`).
+  `'.` `gv`) and power edits (`:g/pat/d` `:%norm A;` `g Ctrl-a` `:sort`);
+  then an **advanced track**: insert-mode keys (`Ctrl-w` `Ctrl-r "` `Ctrl-t`
+  `Ctrl-n`), Ex ranges (`:2t4` `:5m0` `:2,4s` `:g/…/norm`), search patterns
+  (`\v(\w+)` `\1` `&` `\zs`), registers in depth (`"A` `"0` `Ctrl-r =`),
+  repeating (`&` `g&` `@:`), more text objects (`d2i(` `ci[` `di'` `ci<`
+  `da(`) and visual power (`Ctrl-v $A` `V:sort` `3>`).
 - **Fresh exercises**: made on the spot so a session isn't always the same
   text — a random spot to get to, or a word, line, parentheses or line end to
   change, on code snippets or **on the file you are in** (`:KeyDojoHere`).

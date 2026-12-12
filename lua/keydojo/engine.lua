@@ -1425,6 +1425,11 @@ function M.run(session)
   bo.bufhidden = "wipe"
   bo.filetype = "keydojo"
   bo.textwidth = 0
+  -- Ctrl-n as Neovim has it: the first match goes in (a config's noselect
+  -- would leave it to a second Ctrl-n); 'completeopt' is buffer-local in 0.11+
+  pcall(function()
+    bo.completeopt = "menu,menuone"
+  end)
   -- no completion, Copilot, auto-pairs or formatting in the way
   for k, v in pairs({
     completion = false,

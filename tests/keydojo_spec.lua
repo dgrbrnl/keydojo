@@ -37,7 +37,7 @@ lib.run(function()
     end
   end
   lib.check(("%d topics, %d exercises, all well formed"):format(#lessons, n_ex), #bad == 0, vim.inspect(bad))
-  lib.check("21 topics, 105+ exercises", #lessons == 21 and n_ex >= 105, n_ex)
+  lib.check("28 topics, 130+ exercises", #lessons == 28 and n_ex >= 130, n_ex)
   local code_n, langs_ok = 0, true
   for _, t in ipairs(lessons) do
     if t.id:match("^code_") then

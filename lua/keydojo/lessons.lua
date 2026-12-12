@@ -841,4 +841,6 @@ local lessons = {
 vim.list_extend(lessons, require("keydojo.lessons_code"))
 -- and marks, jumps, edits on many lines
 vim.list_extend(lessons, require("keydojo.lessons_more"))
+-- the advanced track
+vim.list_extend(lessons, require("keydojo.lessons_advanced"))
 return lessons

@@ -18,13 +18,15 @@ keydojo teaches Neovim's keys the way you would learn a language: a short
 lesson, then exercises in a real buffer, your keystrokes against the
 shortest way (the par), and spaced repetition so what you learn stays.
 
-21 topics, 108 exercises: counts and lines, words, start and end of the
+28 topics, 133 exercises: counts and lines, words, start and end of the
 line, find on the line, new lines and changes, operators, text objects,
 search, paragraphs and brackets, the dot, visual mode, registers and
 macros, undo / numbers / substitute; on real code (Lua, Python,
 JavaScript, Go, Java, highlighted with treesitter): arguments and strings,
 blocks and methods, moving lines, rename and refactor, comments, typing in
-code; then marks and jumps, and power edits (:g, :norm, g CTRL-A, :sort).
+code; then marks and jumps, and power edits (:g, :norm, g CTRL-A, :sort);
+then the advanced track: insert-mode keys, Ex ranges, search patterns,
+registers in depth, repeating and history, more text objects, visual power.
 
 ==============================================================================
 2. COMMANDS                                                 *keydojo-commands*
