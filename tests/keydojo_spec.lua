@@ -317,7 +317,12 @@ lib.run(function()
   ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
   vim.wait(20)
   local marks = vim.api.nvim_buf_get_extmarks(ui.buf, -1, 0, -1, { details = true })
-  local tgt = marks[1] and marks[1][4]
+  local tgt
+  for _, m in ipairs(marks) do
+    if m[4].hl_group == "KeyDojoTarget" then
+      tgt = m[4]
+    end
+  end
   local thl = vim.api.nvim_get_hl(0, { name = "KeyDojoTarget" })
   lib.check(
     "target: in place, its own colour (not a link), the line number marked, no line added",
@@ -329,6 +334,19 @@ lib.run(function()
       and tgt.virt_lines == nil,
     vim.inspect({ tgt, thl })
   )
+  -- … and it breathes: its colour changes over time, still once done
+  local seen_bg = {}
+  for _ = 1, 8 do
+    vim.wait(110)
+    seen_bg[vim.api.nvim_get_hl(0, { name = "KeyDojoTarget" }).bg or 0] = true
+  end
+  local n_bg = vim.tbl_count(seen_bg)
+  vim.api.nvim_feedkeys("3w", "tx", false)
+  vim.wait(300, function()
+    return ui.done
+  end, 10)
+  local solid = vim.api.nvim_get_hl(0, { name = "KeyDojoTarget" }).bg == engine.colors.orange
+  lib.check("the target breathes, then is still", n_bg >= 4 and solid, { n_bg, solid })
   engine.close()
 
   ui = engine.run({ items = { { topic = t1, ex = ex1 } } })

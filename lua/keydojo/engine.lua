@@ -159,6 +159,63 @@ local function color(group, attr)
   return vim.api.nvim_get_hl(0, { name = group, link = false })[attr]
 end
 
+-- a colour f of the way from b to a
+local function mix(a, b, f)
+  local function ch(x, sh)
+    return math.floor(x / 2 ^ sh) % 256
+  end
+  local out = 0
+  for _, sh in ipairs({ 16, 8, 0 }) do
+    out = out + math.floor(ch(a, sh) * f + ch(b, sh) * (1 - f) + 0.5) * 2 ^ sh
+  end
+  return out
+end
+
+-- The target breathes: its amber fades in and out (M.breathe seconds a
+-- breath; false: still), so the eye stays on it.
+M.breathe = 1.6
+local pulse
+local function pulse_stop()
+  if pulse then
+    pulse:stop()
+    pulse:close()
+    pulse = nil
+  end
+  if M.colors then -- (back to solid)
+    vim.api.nvim_set_hl(0, "KeyDojoTarget", { bg = M.colors.orange, fg = M.colors.bg, bold = true })
+  end
+end
+M.pulse_stop = pulse_stop
+
+local function pulse_start()
+  pulse_stop()
+  if not M.breathe or not M.colors then
+    return
+  end
+  local t0 = vim.uv.hrtime()
+  pulse = vim.uv.new_timer()
+  pulse:start(
+    0,
+    50,
+    vim.schedule_wrap(function()
+      if not pulse then
+        return
+      end
+      if not ui or ui.done or ui.card then
+        return pulse_stop()
+      end
+      local phase = ((vim.uv.hrtime() - t0) / 1e9 % M.breathe) / M.breathe
+      local f = 0.2 + 0.8 * (0.5 - 0.5 * math.cos(2 * math.pi * phase))
+      local c = M.colors
+      vim.api.nvim_set_hl(0, "KeyDojoTarget", {
+        bg = mix(c.orange, c.bg, f),
+        fg = f > 0.55 and c.bg or c.orange, -- (readable on dark and on bright)
+        bold = true,
+      })
+    end)
+  )
+end
+
 -- The target in its own colour (warning orange from the colour scheme), not
 -- one a cursor may have: IncSearch is often the cursor's colour.
 local function hl()
@@ -170,17 +227,9 @@ local function hl()
   end
   set("KeyDojoTarget", { bg = orange, fg = bg, bold = true })
   -- a line: amber mixed into the background, the text still readable
-  local function mix(a, b, f)
-    local function ch(x, sh)
-      return math.floor(x / 2 ^ sh) % 256
-    end
-    local out = 0
-    for _, sh in ipairs({ 16, 8, 0 }) do
-      out = out + math.floor(ch(a, sh) * f + ch(b, sh) * (1 - f) + 0.5) * 2 ^ sh
-    end
-    return out
-  end
+  M.colors = { orange = orange, bg = bg }
   set("KeyDojoTargetLine", { bg = mix(orange, bg, 0.28) })
+  set("KeyDojoTargetRow", { bg = mix(orange, bg, 0.1) })
   set("KeyDojoTargetNr", { fg = orange, bold = true })
   set("KeyDojoMark", { fg = orange, bold = true })
   set("KeyDojoWant", { fg = orange })
@@ -661,6 +710,7 @@ local function complete(reason)
     return
   end
   ui.done = true
+  pulse_stop()
   local ex, par = ui.ex, M.par(ui.ex)
   local grade = reason and "missed" or M.grade(ui.keys, par, ui.hint_level)
   local keys = not reason and ui.keys or nil
@@ -713,6 +763,14 @@ local function mark_target()
     })
     return
   end
+  -- the row faintly, to find it first (under the target: its own mark)
+  vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, 0, {
+    end_row = t[1],
+    end_col = 0,
+    hl_group = "KeyDojoTargetRow",
+    hl_eol = true,
+    priority = 10,
+  })
   vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, t[2], {
     end_col = t[2] + 1,
     hl_group = "KeyDojoTarget",
@@ -821,6 +879,9 @@ start_item = function()
   M.load(ui.ex, ui.parsed, ui.buf, ui.win)
   ui.base = vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false) -- (after its setup keys)
   mark()
+  if (ui.ex.kind == "move" and ui.parsed.target) or ui.ex.mark then
+    pulse_start()
+  end
   titles("keydojo · " .. item.topic.title, ui.ex.lang or "text", FOOT_TASK())
   show_task()
   ui.counting = true
@@ -866,6 +927,7 @@ function M.close()
     return
   end
   vim.on_key(nil, keys_ns)
+  pulse_stop()
   for _, w in ipairs({ ui.win, ui.info_win, ui.backdrop }) do
     if w and vim.api.nvim_win_is_valid(w) then
       vim.api.nvim_win_close(w, true)

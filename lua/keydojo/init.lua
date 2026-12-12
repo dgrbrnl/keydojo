@@ -10,6 +10,9 @@ function M.setup(opts)
   end
   local s = require("keydojo.session")
   s.daily_size = opts.daily_size or s.daily_size
+  if opts.breathe ~= nil then -- (seconds a breath of the target; false: still)
+    require("keydojo.engine").breathe = opts.breathe
+  end
   if opts.dim ~= nil then -- (0-100: how much the editor behind is dimmed)
     require("keydojo.engine").dim = opts.dim == false and 0 or opts.dim
   end
