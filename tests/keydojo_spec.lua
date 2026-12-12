@@ -176,6 +176,28 @@ lib.run(function()
   )
   engine.close()
 
+  -- the windows keep their size: an O that adds a line shows both lines
+  local tO, exO = session.find("insert.O")
+  vim.o.lines = 50
+  ui = engine.run({ items = { { topic = tO, ex = exO }, { topic = t1, ex = ex1 } } })
+  vim.wait(20)
+  local h0 = { vim.api.nvim_win_get_height(ui.info_win), vim.api.nvim_win_get_height(ui.win) }
+  vim.api.nvim_feedkeys(vim.keycode("Oheader<Esc>"), "tx", false)
+  vim.wait(500, function()
+    return ui.done
+  end, 10)
+  local h1 = { vim.api.nvim_win_get_height(ui.info_win), vim.api.nvim_win_get_height(ui.win) }
+  vim.api.nvim_feedkeys(vim.keycode("<CR>"), "tx", false)
+  vim.wait(50)
+  local h2 = { vim.api.nvim_win_get_height(ui.info_win), vim.api.nvim_win_get_height(ui.win) }
+  lib.check(
+    "fixed sizes; the practice window fits every exercise",
+    vim.deep_equal(h0, h1) and vim.deep_equal(h1, h2) and h0[2] >= engine.practice_height(),
+    vim.inspect({ h0, h1, h2, engine.practice_height() })
+  )
+  vim.wait(20)
+  engine.close()
+
   -- too many keys: stopped, counted as missed, the shortest way played
   engine.demo_ms = 10
   ui = engine.run({ items = { { topic = t1, ex = ex1 } } })

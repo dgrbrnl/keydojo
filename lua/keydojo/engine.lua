@@ -229,16 +229,41 @@ end
 
 -- Both windows, centred together; the card as tall as its text, the
 -- practice window as tall as the exercise.
+-- The windows keep one size the whole session: the card tall enough for a
+-- goal, the wanted text (up to 6 lines), the keys, a note and a hint; the
+-- practice window for the longest exercise, while you work on it and after.
+M.card_height = 10
+
+function M.practice_height()
+  local most = 0
+  for _, t in ipairs(require("keydojo.lessons")) do
+    for _, ex in ipairs(t.exercises) do
+      local p = M.parse(ex)
+      most = math.max(most, #p.lines + (ex.kind == "move" and 1 or 0), p.expected and #p.expected or 0, #t.keys)
+    end
+  end
+  return most + 2 -- (room for a line or two more while you work)
+end
+
+local function sizes()
+  local room = vim.o.lines - vim.o.cmdheight - 6 -- (borders, a status line)
+  local card, prac = M.card_height, M.practice_height()
+  if card + prac > room then
+    prac = math.max(5, room - card)
+    card = math.max(5, math.min(card, room - prac))
+  end
+  return card, prac
+end
+
+-- Both windows, centred together, at their fixed sizes.
 local function layout()
   if not (ui and vim.api.nvim_win_is_valid(ui.info_win) and vim.api.nvim_win_is_valid(ui.win)) then
     return
   end
   local w = width()
-  vim.api.nvim_win_set_config(ui.info_win, { relative = "editor", row = 0, col = 0, width = w, height = 1 })
-  local card_h = math.max(1, vim.api.nvim_win_text_height(ui.info_win, {}).all)
-  local prac_h = math.max(1, math.min(ui.prac_h or 6, vim.o.lines - card_h - 8))
-  local total = card_h + prac_h + 4
-  local row = math.max(0, math.floor((vim.o.lines - total) / 2) - 1)
+  local card_h, prac_h = sizes()
+  ui.card_h, ui.prac_h = card_h, prac_h
+  local row = math.max(0, math.floor((vim.o.lines - card_h - prac_h - 4) / 2) - 1)
   local col = math.floor((vim.o.columns - w - 2) / 2)
   vim.api.nvim_win_set_config(ui.info_win, { relative = "editor", row = row, col = col, width = w, height = card_h })
   vim.api.nvim_win_set_config(ui.win, {
@@ -394,11 +419,15 @@ local function lesson_card(topic)
     rows[#rows + 1] = { { l } }
   end
   rows[#rows + 1] = {}
+  rows[#rows + 1] = { { "Enter ▸ start", "KeyDojoKey" }, { ("    %s stop"):format(lead("q")), "KeyDojoDim" } }
+  return rows
+end
+
+local function key_table(topic)
+  local rows = {}
   for _, k in ipairs(topic.keys) do
-    rows[#rows + 1] = { { ("  %-16s"):format(k[1]), "KeyDojoKey" }, { k[2], "KeyDojoDim" } }
+    rows[#rows + 1] = { { ("%-16s"):format(k[1]), "KeyDojoKey" }, { k[2], "KeyDojoDim" } }
   end
-  rows[#rows + 1] = {}
-  rows[#rows + 1] = { { "Enter ▸ start", "KeyDojoKey" } }
   return rows
 end
 
@@ -408,7 +437,6 @@ local function practice_rows(rows, lang_title)
   vim.wo[ui.win].number, vim.wo[ui.win].relativenumber, vim.wo[ui.win].cursorline = false, false, false
   vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
   draw(ui.buf, rows)
-  ui.prac_h = #rows
   ui.title = lang_title
 end
 
@@ -633,8 +661,8 @@ start_item = function()
     d.intro[item.topic.id] = true
     store.save()
     ui.card = "lesson"
-    practice_rows({ { { "Enter ▸ start", "KeyDojoKey" }, { ("    %s stop"):format(lead("q")), "KeyDojoDim" } } })
-    titles("keydojo · new topic", nil, nil)
+    practice_rows(key_table(item.topic))
+    titles("keydojo · new topic", "the keys", "Enter start")
     set_card(lesson_card(item.topic))
     return
   end
@@ -646,8 +674,9 @@ start_item = function()
   vim.wo[ui.win].number, vim.wo[ui.win].relativenumber, vim.wo[ui.win].cursorline = true, true, true
   ui.demo, ui.note = nil, nil
   M.load(ui.ex, ui.parsed, ui.buf, ui.win)
-  local extra = ui.ex.kind == "move" and ui.parsed.target and mark_target() or 0
-  ui.prac_h = vim.api.nvim_buf_line_count(ui.buf) + extra
+  if ui.ex.kind == "move" and ui.parsed.target then
+    mark_target()
+  end
   titles("keydojo · " .. item.topic.title, ui.ex.lang or "text", FOOT_TASK())
   show_task()
   ui.counting = true
