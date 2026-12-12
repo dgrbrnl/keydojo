@@ -119,6 +119,43 @@ function M.daily()
   return items
 end
 
+-- More practice (:KeyDojoDrill): the exercises you know least first (lowest
+-- box; the ones never seen in lesson order, the others mixed), from the
+-- topics you have reached — or, with "code", from the code topics.
+function M.drill(kind)
+  local pool = {}
+  local _, cur = M.current()
+  for i, t in ipairs(lessons) do
+    local code = t.id:match("^code_") ~= nil
+    local _, seen = M.progress(t)
+    local take
+    if kind == "code" then
+      take = code
+    else
+      take = i <= cur or seen > 0
+    end
+    if take then
+      for j, ex in ipairs(t.exercises) do
+        local e = store.get(ex.id)
+        pool[#pool + 1] = {
+          topic = t,
+          ex = ex,
+          review = e ~= nil, -- (a lesson card before a topic's first one)
+          box = e and e.box or 0,
+          order = e and math.random() or (i * 100 + j) / 1e6,
+        }
+      end
+    end
+  end
+  table.sort(pool, function(a, b)
+    if a.box ~= b.box then
+      return a.box < b.box
+    end
+    return a.order < b.order
+  end)
+  return vim.list_slice(pool, 1, M.daily_size)
+end
+
 function M.topic(topic)
   local items = {}
   for _, ex in ipairs(topic.exercises) do

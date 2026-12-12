@@ -58,7 +58,7 @@ function M.lines()
   end
   add({ { "" } })
   add({ { "  ▶ the topic you are on · ✓ learned · Keys: the shortest way ÷ your best", "Comment" } })
-  add({ { "  q close · :KeyDojo practise · :KeyDojoTopic a topic · :KeyDojoReview what is due", "Comment" } })
+  add({ { "  q close · :KeyDojo today · :KeyDojoTopic a topic · :KeyDojoDrill more", "Comment" } })
   return rows
 end
 

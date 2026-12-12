@@ -1,17 +1,24 @@
 -- Running exercises: a lesson card, then each exercise in a real buffer.
--- Two windows: the card on top (the goal, your keys against the par, after
--- it the shortest way and why) and the practice buffer under it, where you
--- use Neovim as always. The result is checked, not the keys: any way that
--- gets there counts. Keys while practising:
---   <Leader>h hint · <Leader>r start the exercise again · <Leader>n skip ·
---   <Leader>q stop (F1 F2 F3 F10 too, where the keyboard sends them: on a
---   Mac they are brightness and media keys unless fn is held)
---   after one is done: Enter next
+-- Two windows, centred together:
+--   the card     the goal, the session's dots, your keys against the par as
+--                you type, the hints; after an exercise the stars, your keys
+--                next to the shortest way, and why it works
+--   practice     the exercise, highlighted as code when it has a language,
+--                with the keys you can use in its border
+-- The result is checked, not the keys: any way that gets there counts.
+-- Keys while practising (with your leader; F1 F2 F3 F10 too where the
+-- keyboard sends them — on a Mac they are media keys unless fn is held):
+--   <Leader>h hint (three steps: a nudge, the first keys, the answer)
+--   <Leader>r again · <Leader>n skip · <Leader>q stop · Enter next when done
 local store = require("keydojo.store")
 local M = {}
 
--- grades: keys against the par (the shortest way)
-function M.grade(keys, par, hinted)
+M.stars = { perfect = "★★★", good = "★★☆", done = "★☆☆", missed = "☆☆☆" }
+
+-- Grades: keys against the par (the shortest way). Hints cap them: a nudge
+-- or the first keys at ★★☆, the whole answer at ★☆☆. (hint: 0-3; true = 1)
+function M.grade(keys, par, hint)
+  hint = hint == true and 1 or hint or 0
   local g
   if keys <= par then
     g = "perfect"
@@ -20,27 +27,27 @@ function M.grade(keys, par, hinted)
   else
     g = "done"
   end
-  if hinted and g == "perfect" then
+  if hint >= 3 then
+    g = "done"
+  elseif hint >= 1 and g == "perfect" then
     g = "good"
   end
   return g
 end
 
-M.stars = { perfect = "★★★", good = "★★☆", done = "★☆☆", missed = "☆☆☆" }
-
--- Keystrokes in a key string: <Esc>, <CR>, <C-v> count as one.
-function M.keycount(s)
-  local n, i = 0, 1
+-- The keys in a key string: <Esc>, <CR>, <C-v> are one each.
+function M.tokens(s)
+  local out, i = {}, 1
   while i <= #s do
-    local special = s:match("^<[^<>]+>", i)
-    if special then
-      i = i + #special
-    else
-      i = i + 1
-    end
-    n = n + 1
+    local t = s:match("^<[^<>]+>", i) or s:sub(i, i)
+    out[#out + 1] = t
+    i = i + #t
   end
-  return n
+  return out
+end
+
+function M.keycount(s)
+  return #M.tokens(s)
 end
 
 -- The text of an exercise without its markers: lines, where you start
@@ -84,10 +91,45 @@ function M.reached(ex, parsed, buf, win)
   return vim.deep_equal(now, parsed.expected)
 end
 
+-- Languages: indent and comment string as their files have them.
+M.langs = {
+  lua = { cs = "-- %s", sw = 2 },
+  python = { cs = "# %s", sw = 4 },
+  javascript = { cs = "// %s", sw = 2 },
+  typescript = { cs = "// %s", sw = 2 },
+  java = { cs = "// %s", sw = 2 },
+  go = { cs = "// %s", sw = 4, tabs = true },
+  html = { cs = "<!-- %s -->", sw = 2 },
+  yaml = { cs = "# %s", sw = 2 },
+}
+
+-- Highlight the buffer as `lang` (treesitter, or the old syntax files when
+-- there is no parser) without giving it that filetype: no language server,
+-- linter or formatter attaches to a practice buffer.
+function M.set_lang(buf, lang)
+  local o = M.langs[lang] or { cs = "# %s", sw = 2 }
+  local bo = vim.bo[buf]
+  bo.commentstring, bo.shiftwidth, bo.tabstop = o.cs, o.sw, o.sw
+  bo.expandtab = not o.tabs
+  bo.autoindent, bo.smartindent, bo.cindent, bo.indentexpr = true, false, false, ""
+  if vim.b[buf].keydojo_lang == (lang or "") then
+    return
+  end
+  vim.b[buf].keydojo_lang = lang or ""
+  pcall(vim.treesitter.stop, buf)
+  bo.syntax = ""
+  if lang then
+    if not pcall(vim.treesitter.start, buf, lang) then
+      bo.syntax = lang
+    end
+  end
+end
+
 -- Put the exercise in the buffer (no undo history: u can't take the text
 -- back to before it) and run its setup keys.
 function M.load(ex, parsed, buf, win)
   vim.bo[buf].modifiable = true
+  M.set_lang(buf, ex.lang)
   local ul = vim.bo[buf].undolevels
   vim.bo[buf].undolevels = -1
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, parsed.lines)
@@ -106,30 +148,67 @@ end
 
 local ns = vim.api.nvim_create_namespace("keydojo")
 local keys_ns = vim.api.nvim_create_namespace("keydojo_keys")
-local ui -- { info_buf, info_win, buf, win, session, i, ex, parsed, keys, hinted, done, card }
+local ui
 
--- The target in its own colour (warning orange, from the colour scheme), not
--- one a cursor may have: IncSearch is often the cursor's colour.
 local function color(group, attr)
-  local h = vim.api.nvim_get_hl(0, { name = group, link = false })
-  return h[attr]
+  return vim.api.nvim_get_hl(0, { name = group, link = false })[attr]
 end
+
+-- The target in its own colour (warning orange from the colour scheme), not
+-- one a cursor may have: IncSearch is often the cursor's colour.
 local function hl()
   local orange = color("DiagnosticWarn", "fg") or 0xff9e3b
   local bg = color("Normal", "bg") or 0x000000
-  vim.api.nvim_set_hl(0, "KeyDojoTarget", { default = true, bg = orange, fg = bg, bold = true })
-  vim.api.nvim_set_hl(0, "KeyDojoTargetLine", { default = true, underline = true, sp = orange, bold = true })
-  vim.api.nvim_set_hl(0, "KeyDojoMark", { default = true, fg = orange, bold = true })
-  vim.api.nvim_set_hl(0, "KeyDojoKey", { default = true, link = "Special" })
+  local set = function(name, val)
+    val.default = true
+    vim.api.nvim_set_hl(0, name, val)
+  end
+  set("KeyDojoTarget", { bg = orange, fg = bg, bold = true })
+  set("KeyDojoTargetLine", { underline = true, sp = orange, bold = true })
+  set("KeyDojoMark", { fg = orange, bold = true })
+  set("KeyDojoWant", { fg = orange })
+  set("KeyDojoCursorTag", color("Cursor", "bg") and { link = "Cursor" } or { link = "Visual" })
+  set("KeyDojoKey", { link = "Special" })
+  set("KeyDojoGoal", { link = "Title" })
+  set("KeyDojoDim", { link = "Comment" })
+  set("KeyDojoGood", { link = "DiagnosticOk" })
+  set("KeyDojoMeh", { link = "DiagnosticWarn" })
+  set("KeyDojoBad", { link = "DiagnosticError" })
+  set("KeyDojoHint", { link = "DiagnosticInfo" })
 end
 
-local function set_info(rows)
-  if not (ui and vim.api.nvim_buf_is_valid(ui.info_buf)) then
-    return
+-- how the leader key reads: "Space h", "\h", ",h"
+local function lead(k)
+  local l = vim.g.mapleader or "\\"
+  return (l == " " and "Space " or l) .. k
+end
+M.lead = lead
+
+local function width()
+  return math.min(88, vim.o.columns - 4)
+end
+
+local function seg_width(segs)
+  local w = 0
+  for _, s in ipairs(segs) do
+    w = w + vim.fn.strdisplaywidth(s[1])
   end
+  return w
+end
+
+-- a row with `right` pushed to the right edge
+local function spread(left, right)
+  local pad = width() - 2 - seg_width(left) - seg_width(right)
+  local row = vim.list_extend({}, left)
+  row[#row + 1] = { string.rep(" ", math.max(2, pad)) }
+  return vim.list_extend(row, right)
+end
+
+-- rows of { text, hl } segments into a buffer
+local function draw(buf, rows)
   local lines, hls = {}, {}
   for i, segs in ipairs(rows) do
-    local text, col = "", 0
+    local text, col = " ", 1
     for _, s in ipairs(segs) do
       text = text .. s[1]
       if s[2] then
@@ -139,84 +218,192 @@ local function set_info(rows)
     end
     lines[i] = text
   end
-  vim.bo[ui.info_buf].modifiable = true
-  vim.api.nvim_buf_set_lines(ui.info_buf, 0, -1, false, lines)
-  vim.bo[ui.info_buf].modifiable = false
-  vim.api.nvim_buf_clear_namespace(ui.info_buf, ns, 0, -1)
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   for _, h in ipairs(hls) do
-    vim.api.nvim_buf_set_extmark(ui.info_buf, ns, h[1], h[2], { end_col = h[3], hl_group = h[4] })
-  end
-  if vim.api.nvim_win_is_valid(ui.info_win) then
-    local h = math.max(3, vim.api.nvim_win_text_height(ui.info_win, {}).all)
-    vim.api.nvim_win_set_height(ui.info_win, h)
-    local c = vim.api.nvim_win_get_config(ui.info_win)
-    if vim.api.nvim_win_is_valid(ui.win) then
-      vim.api.nvim_win_set_config(ui.win, { relative = "editor", row = c.row + h + 2, col = c.col })
-    end
+    vim.api.nvim_buf_set_extmark(buf, ns, h[1], h[2], { end_col = h[3], hl_group = h[4] })
   end
 end
 
-local function header()
-  local item = ui.session.items[ui.i]
-  local tag = item.review and "  ↻ review" or ""
-  return {
-    { ("  %s"):format(item.topic.title), "Title" },
-    { ("   %d/%d"):format(ui.i, #ui.session.items), "Comment" },
-    { tag, "DiagnosticWarn" },
-  }
+-- Both windows, centred together; the card as tall as its text, the
+-- practice window as tall as the exercise.
+local function layout()
+  if not (ui and vim.api.nvim_win_is_valid(ui.info_win) and vim.api.nvim_win_is_valid(ui.win)) then
+    return
+  end
+  local w = width()
+  vim.api.nvim_win_set_config(ui.info_win, { relative = "editor", row = 0, col = 0, width = w, height = 1 })
+  local card_h = math.max(1, vim.api.nvim_win_text_height(ui.info_win, {}).all)
+  local prac_h = math.max(1, math.min(ui.prac_h or 6, vim.o.lines - card_h - 8))
+  local total = card_h + prac_h + 4
+  local row = math.max(0, math.floor((vim.o.lines - total) / 2) - 1)
+  local col = math.floor((vim.o.columns - w - 2) / 2)
+  vim.api.nvim_win_set_config(ui.info_win, { relative = "editor", row = row, col = col, width = w, height = card_h })
+  vim.api.nvim_win_set_config(ui.win, {
+    relative = "editor",
+    row = row + card_h + 2,
+    col = col,
+    width = w,
+    height = prac_h,
+  })
 end
 
--- how the leader key reads: "Space h", "\\h", ",h"
-local function lead(k)
-  local l = vim.g.mapleader or "\\"
-  return (l == " " and "Space " or l) .. k
+local function titles(card, practice, footer)
+  local function chunks(s, group)
+    return s and { { " " .. s .. " ", group } } or nil
+  end
+  vim.api.nvim_win_set_config(ui.info_win, { title = chunks(card, "FloatTitle"), title_pos = "center" })
+  vim.api.nvim_win_set_config(ui.win, {
+    title = chunks(practice, "KeyDojoDim") or "",
+    title_pos = "left",
+    footer = chunks(footer, "KeyDojoDim") or "",
+    footer_pos = "right",
+  })
 end
-M.lead = lead
+
+local function set_card(rows)
+  if ui and vim.api.nvim_buf_is_valid(ui.info_buf) then
+    draw(ui.info_buf, rows)
+    layout()
+  end
+end
+
+-- the session as dots: ● ★★★, ◐ ★★☆, ○ ★☆☆, ✕ skipped, ◉ now, · to come
+local dot = {
+  perfect = { "●", "KeyDojoGood" },
+  good = { "◐", "KeyDojoGood" },
+  done = { "○", "KeyDojoMeh" },
+  missed = { "✕", "KeyDojoBad" },
+}
+local function dots()
+  local items = ui.session.items
+  local count = { (" %d/%d"):format(math.min(ui.i, #items), #items), "KeyDojoDim" }
+  if #items > 24 then
+    return { count }
+  end
+  local segs = {}
+  for i = 1, #items do
+    local g = ui.session.grades[i]
+    segs[#segs + 1] = g and dot[g] or i == ui.i and { "◉", "KeyDojoKey" } or { "·", "KeyDojoDim" }
+  end
+  segs[#segs + 1] = count
+  return segs
+end
+
+-- what you typed, the latest part when it is long
+local function typed()
+  local s = table.concat(ui.typed)
+  if vim.fn.strchars(s) > 34 then
+    s = "…" .. vim.fn.strcharpart(s, vim.fn.strchars(s) - 33)
+  end
+  return s
+end
+
+local function hint_text(ex, level)
+  if level == 1 then
+    return "hint  ", ex.hint or ""
+  elseif level == 2 then
+    local t = M.tokens(ex.solution)
+    return "starts with  ", table.concat(vim.list_slice(t, 1, math.max(1, math.floor(#t / 2)))) .. " …"
+  end
+  return "answer  ", ex.solution
+end
+
+local FOOT_TASK = function()
+  return ("%s hint · %s again · %s skip · %s stop"):format(lead("h"), lead("r"), lead("n"), lead("q"))
+end
 
 local function show_task()
-  local ex = ui.ex
-  local rows = { header(), { { "  " .. ex.goal, "Normal" } } }
+  local ex, par = ui.ex, M.par(ui.ex)
+  local item = ui.session.items[ui.i]
+  local goal = { { ex.goal, "KeyDojoGoal" } }
+  if item.review then
+    goal[#goal + 1] = { "  ↻ review", "KeyDojoMeh" }
+  end
+  local rows = { spread(goal, dots()) }
   if ex.kind == "edit" then
+    local start = ui.parsed.lines
     for i, l in ipairs(ui.parsed.expected) do
-      rows[#rows + 1] = { { i == 1 and "  want  " or "        ", "Comment" }, { l, "KeyDojoMark" } }
+      if i > 6 then
+        rows[#rows + 1] = { { "      …", "KeyDojoDim" } }
+        break
+      end
+      rows[#rows + 1] = {
+        { i == 1 and "want  " or "      ", "KeyDojoDim" },
+        { l, start[i] == l and "KeyDojoDim" or "KeyDojoWant" },
+      }
     end
   else
     rows[#rows + 1] = {
-      { "  you: ", "Comment" },
-      { "the cursor", "Cursor" },
-      { "   go to: ", "Comment" },
+      { "you ", "KeyDojoDim" },
+      { " cursor ", "KeyDojoCursorTag" },
+      { "  →  go to ", "KeyDojoDim" },
       { " target ", "KeyDojoTarget" },
+      { ex.check == "row" and "  (the line)" or "", "KeyDojoDim" },
     }
   end
-  vim.list_extend(rows, {
-    {
-      { "  keys ", "Comment" },
-      { tostring(ui.keys), ui.keys > M.par(ex) and "DiagnosticWarn" or "DiagnosticOk" },
-      { ("   par %d"):format(M.par(ex)), "Comment" },
-      { ui.hint_shown and ("   hint: " .. (ex.hint or "")) or "", "DiagnosticInfo" },
-    },
-    {
-      {
-        ("  %s hint · %s again · %s skip · %s stop"):format(lead("h"), lead("r"), lead("n"), lead("q")),
-        "Comment",
-      },
-    },
-  })
-  set_info(rows)
+  local over = ui.keys > par
+  local keys = {
+    { "keys ", "KeyDojoDim" },
+    { tostring(ui.keys), over and "KeyDojoMeh" or "KeyDojoGood" },
+    { (" · par %d"):format(par), "KeyDojoDim" },
+  }
+  if #ui.typed > 0 then
+    keys[#keys + 1] = { "    " .. typed(), "KeyDojoKey" }
+  end
+  if over then
+    keys[#keys + 1] = { ("    over par — %s to try the short way"):format(lead("r")), "KeyDojoMeh" }
+  end
+  rows[#rows + 1] = keys
+  if ui.hint_level > 0 then
+    local label, text = hint_text(ex, ui.hint_level)
+    rows[#rows + 1] = {
+      { label, "KeyDojoDim" },
+      { text, ui.hint_level == 3 and "KeyDojoKey" or "KeyDojoHint" },
+      { ui.hint_level < 3 and ("    %s for more"):format(lead("h")) or "", "KeyDojoDim" },
+    }
+  end
+  set_card(rows)
+end
+
+local function topic_number(topic)
+  local all = require("keydojo.lessons")
+  for i, t in ipairs(all) do
+    if t == topic then
+      return i, #all
+    end
+  end
+  return 0, #all
 end
 
 local function lesson_card(topic)
-  local rows = { { { "  " .. topic.title, "Title" } }, { { "" } } }
+  local i, n = topic_number(topic)
+  local rows = {
+    spread({ { topic.title, "KeyDojoGoal" } }, { { ("topic %d of %d"):format(i, n), "KeyDojoDim" } }),
+    {},
+  }
   for _, l in ipairs(topic.intro) do
-    rows[#rows + 1] = { { "  " .. l } }
+    rows[#rows + 1] = { { l } }
   end
-  rows[#rows + 1] = { { "" } }
+  rows[#rows + 1] = {}
   for _, k in ipairs(topic.keys) do
-    rows[#rows + 1] = { { ("  %-16s"):format(k[1]), "KeyDojoKey" }, { k[2], "Comment" } }
+    rows[#rows + 1] = { { ("  %-16s"):format(k[1]), "KeyDojoKey" }, { k[2], "KeyDojoDim" } }
   end
-  rows[#rows + 1] = { { "" } }
-  rows[#rows + 1] = { { "  Enter start · " .. lead("q") .. " stop", "Comment" } }
+  rows[#rows + 1] = {}
+  rows[#rows + 1] = { { "Enter ▸ start", "KeyDojoKey" } }
   return rows
+end
+
+-- the practice window shows rows of its own between exercises
+local function practice_rows(rows, lang_title)
+  M.set_lang(ui.buf, nil)
+  vim.wo[ui.win].number, vim.wo[ui.win].relativenumber, vim.wo[ui.win].cursorline = false, false, false
+  vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
+  draw(ui.buf, rows)
+  ui.prac_h = #rows
+  ui.title = lang_title
 end
 
 local start_item -- (forward)
@@ -231,16 +418,31 @@ local function finish_session()
       keys, par = keys + r.keys, par + r.par
     end
   end
-  ui.card = "end"
-  vim.bo[ui.buf].modifiable = true
-  vim.api.nvim_buf_set_lines(ui.buf, 0, -1, false, { "" })
-  vim.bo[ui.buf].modifiable = false
+  ui.card, ui.ex = "end", nil
+  local list = {}
+  for i, item in ipairs(s.items) do
+    local g = s.grades[i] or "missed"
+    list[#list + 1] = {
+      { M.stars[g] .. "  ", g == "perfect" and "KeyDojoGood" or g == "missed" and "KeyDojoBad" or "KeyDojoMeh" },
+      { item.ex.goal },
+      { "   " .. item.topic.title, "KeyDojoDim" },
+    }
+  end
+  practice_rows(list)
   local eff = keys > 0 and math.floor(par / keys * 100 + 0.5) or 0
-  set_info({
-    { { "  Session done", "Title" } },
-    { { ("  %d exercises · %d perfect · keys at %d%% of the shortest"):format(n, perfect, eff) } },
-    { { ("  streak %d day%s"):format(store.streak(), store.streak() == 1 and "" or "s"), "DiagnosticOk" } },
-    { { "  Enter close · :KeyDojoStats for your progress", "Comment" } },
+  local streak = store.streak()
+  titles("keydojo · session done", "results", ("Enter close · %s stop"):format(lead("q")))
+  set_card({
+    spread({ { "Session done", "KeyDojoGoal" } }, dots()),
+    {
+      { ("%d exercises · "):format(n) },
+      { ("%d perfect"):format(perfect), "KeyDojoGood" },
+      { (" · your keys at %d%% of the shortest"):format(eff) },
+    },
+    {
+      { ("streak %d day%s"):format(streak, streak == 1 and "" or "s"), "KeyDojoGood" },
+      { "    :KeyDojoStats your progress · :KeyDojoDrill more practice", "KeyDojoDim" },
+    },
   })
   if s.on_done then
     s.on_done(s.results)
@@ -261,31 +463,44 @@ local function complete(skipped)
   end
   ui.done = true
   local ex, par = ui.ex, M.par(ui.ex)
-  local grade = skipped and "missed" or M.grade(ui.keys, par, ui.hint_shown)
+  local grade = skipped and "missed" or M.grade(ui.keys, par, ui.hint_level)
   store.record(ex.id, grade, not skipped and ui.keys or nil, par)
   table.insert(ui.session.results, { id = ex.id, grade = grade, keys = not skipped and ui.keys or nil, par = par })
+  ui.session.grades[ui.i] = grade
   vim.bo[ui.buf].modifiable = false
-  local result = skipped and { { "  skipped", "DiagnosticWarn" } }
-    or {
-      { "  " .. M.stars[grade] .. "  ", grade == "perfect" and "DiagnosticOk" or "DiagnosticWarn" },
-      { ("%d keys"):format(ui.keys) },
-      { ("   par %d"):format(par), "Comment" },
-    }
-  set_info({
-    header(),
-    result,
-    { { "  shortest: ", "Comment" }, { ex.solution, "KeyDojoKey" } },
-    { { "  " .. ex.why } },
-    { { "  Enter next · " .. lead("r") .. " try again", "Comment" } },
-  })
+  local head = {
+    {
+      M.stars[grade],
+      grade == "perfect" and "KeyDojoGood" or grade == "missed" and "KeyDojoBad" or "KeyDojoMeh",
+    },
+    { skipped and "  skipped" or ("  %d keys · par %d"):format(ui.keys, par) },
+  }
+  if not skipped and ui.hint_level > 0 then
+    head[#head + 1] = { ui.hint_level == 3 and "  (answer shown)" or "  (with a hint)", "KeyDojoDim" }
+  end
+  local rows = { spread(head, dots()) }
+  if not skipped then
+    rows[#rows + 1] = { { "you       ", "KeyDojoDim" }, { table.concat(ui.typed), "KeyDojoKey" } }
+  end
+  rows[#rows + 1] = { { "shortest  ", "KeyDojoDim" }, { ex.solution, "KeyDojoKey" } }
+  rows[#rows + 1] = { { ex.why } }
+  rows[#rows + 1] = {
+    { "Enter ▸ next", "KeyDojoKey" },
+    { ("    %s try again"):format(lead("r")), "KeyDojoDim" },
+  }
+  titles(
+    "keydojo · " .. ui.session.items[ui.i].topic.title,
+    ex.lang or "text",
+    ("Enter next · %s again · %s stop"):format(lead("r"), lead("q"))
+  )
+  set_card(rows)
 end
 
 local function check()
   if not ui or ui.done or ui.card or not ui.ex then
     return
   end
-  local mode = vim.api.nvim_get_mode().mode
-  if mode ~= "n" then
+  if vim.api.nvim_get_mode().mode ~= "n" then
     return
   end
   if M.reached(ui.ex, ui.parsed, ui.buf, ui.win) then
@@ -295,56 +510,62 @@ local function check()
   end
 end
 
+local function mark_target()
+  local t = ui.parsed.target
+  local line = vim.api.nvim_buf_get_lines(ui.buf, t[1] - 1, t[1], false)[1] or ""
+  if ui.ex.check == "row" or #line == 0 then
+    -- a whole line: underlined, marked at the end
+    vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, 0, {
+      line_hl_group = "KeyDojoTargetLine",
+      virt_text = { { "  ◀ target line", "KeyDojoMark" } },
+      virt_text_pos = "eol",
+    })
+    return 0
+  end
+  -- one character: its own colour, an arrow under it
+  vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, t[2], {
+    end_col = t[2] + 1,
+    hl_group = "KeyDojoTarget",
+    priority = 200,
+    virt_lines = {
+      { { string.rep(" ", vim.fn.strdisplaywidth(line:sub(1, t[2]))) .. "▲ target", "KeyDojoMark" } },
+    },
+  })
+  return 1
+end
+
 start_item = function()
   local item = ui.session.items[ui.i]
   local d = store.load()
+  ui.ex = item.ex
   -- a topic's lesson card the first time
   if not d.intro[item.topic.id] and not item.review then
     d.intro[item.topic.id] = true
     store.save()
     ui.card = "lesson"
-    vim.bo[ui.buf].modifiable = true
-    vim.api.nvim_buf_set_lines(ui.buf, 0, -1, false, { "" })
-    vim.bo[ui.buf].modifiable = false
-    set_info(lesson_card(item.topic))
+    practice_rows({ { { "Enter ▸ start", "KeyDojoKey" }, { ("    %s stop"):format(lead("q")), "KeyDojoDim" } } })
+    titles("keydojo · new topic", nil, nil)
+    set_card(lesson_card(item.topic))
     return
   end
   ui.card = nil
-  ui.ex, ui.parsed = item.ex, M.parse(item.ex)
-  ui.keys, ui.hint_shown, ui.done = 0, false, false
+  ui.parsed = M.parse(item.ex)
+  ui.keys, ui.typed, ui.hint_level, ui.done = 0, {}, 0, false
   ui.counting = false
-  M.load(ui.ex, ui.parsed, ui.buf, ui.win)
   vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
-  if ui.ex.kind == "move" and ui.parsed.target then
-    local t = ui.parsed.target
-    local line = vim.api.nvim_buf_get_lines(ui.buf, t[1] - 1, t[1], false)[1] or ""
-    if ui.ex.check == "row" or #line == 0 then
-      -- a whole line: underlined, marked at the end
-      vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, 0, {
-        line_hl_group = "KeyDojoTargetLine",
-        virt_text = { { "  ◀ target line", "KeyDojoMark" } },
-        virt_text_pos = "eol",
-      })
-    else
-      -- one character: its own colour, an arrow under it
-      vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, t[2], {
-        end_col = t[2] + 1,
-        hl_group = "KeyDojoTarget",
-        priority = 200,
-        virt_lines = {
-          { { string.rep(" ", vim.fn.strdisplaywidth(line:sub(1, t[2]))) .. "▲ target", "KeyDojoMark" } },
-        },
-      })
-    end
-  end
+  vim.wo[ui.win].number, vim.wo[ui.win].relativenumber, vim.wo[ui.win].cursorline = true, true, true
+  M.load(ui.ex, ui.parsed, ui.buf, ui.win)
+  local extra = ui.ex.kind == "move" and ui.parsed.target and mark_target() or 0
+  ui.prac_h = vim.api.nvim_buf_line_count(ui.buf) + extra
+  titles("keydojo · " .. item.topic.title, ui.ex.lang or "text", FOOT_TASK())
   show_task()
   ui.counting = true
 end
 
--- Every key you type in the practice buffer counts (not F1-F3, F10, Enter
--- between exercises).
+-- Every key you type in the practice buffer counts: not the keys run by
+-- . or @a, not the F-keys, not a leader key of keydojo's own.
 local control = { ["<F1>"] = true, ["<F2>"] = true, ["<F3>"] = true, ["<F10>"] = true }
-local function on_key(key, typed)
+local function on_key(_, typed_key)
   if not ui or not ui.counting or ui.done or ui.card then
     return
   end
@@ -353,15 +574,16 @@ local function on_key(key, typed)
   end
   -- only keys you typed: . and @a replay keys, % and others feed some, and
   -- those come here without a typed key
-  if not typed or typed == "" then
+  if not typed_key or typed_key == "" then
     return
   end
-  local k = vim.fn.keytrans(typed)
+  local k = vim.fn.keytrans(typed_key)
   if k == "" or control[k] or k:match("^<.*Mouse") or k:match("^<Scroll") then
     return
   end
   -- (a mapping arrives as one event with all its keys typed: <Space>h, gcc)
   ui.keys = ui.keys + M.keycount(k)
+  ui.typed[#ui.typed + 1] = k
   -- (after the key has done its work: the count, and whether that did it)
   vim.schedule(function()
     if ui and not ui.done and not ui.card then
@@ -389,66 +611,72 @@ function M.run(session)
   M.close()
   hl()
   session.results = session.results or {}
-  ui = { session = session, i = 1 }
-  local width = math.min(84, vim.o.columns - 4)
-  local col = math.floor((vim.o.columns - width) / 2)
-  local row = math.max(1, math.floor(vim.o.lines / 2) - 10)
+  session.grades = session.grades or {}
+  ui = { session = session, i = 1, typed = {}, keys = 0, hint_level = 0 }
   ui.info_buf = vim.api.nvim_create_buf(false, true)
   vim.bo[ui.info_buf].bufhidden = "wipe"
   vim.bo[ui.info_buf].filetype = "keydojo_info"
-  ui.info_win = vim.api.nvim_open_win(ui.info_buf, false, {
-    relative = "editor",
-    row = row,
-    col = col,
-    width = width,
-    height = 4,
-    style = "minimal",
-    border = "rounded",
-    title = " keydojo ",
-    title_pos = "center",
-    focusable = false,
-    zindex = 150,
-  })
+  local base = { relative = "editor", row = 0, col = 0, width = width(), height = 1, border = "rounded", zindex = 150 }
+  ui.info_win =
+    vim.api.nvim_open_win(ui.info_buf, false, vim.tbl_extend("force", base, { style = "minimal", focusable = false }))
   vim.wo[ui.info_win].wrap = true
+  vim.wo[ui.info_win].linebreak = true
+  vim.wo[ui.info_win].winhighlight = "NormalFloat:NormalFloat"
   ui.buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[ui.buf].bufhidden = "wipe"
-  vim.bo[ui.buf].filetype = "keydojo"
-  vim.b[ui.buf].completion = false
-  vim.b[ui.buf].copilot_disabled = true
-  vim.b[ui.buf].minipairs_disable = true
-  vim.b[ui.buf].autoformat = false
-  vim.bo[ui.buf].textwidth = 0
-  vim.bo[ui.buf].shiftwidth = 2
-  vim.bo[ui.buf].expandtab = true
-  ui.win = vim.api.nvim_open_win(ui.buf, true, {
-    relative = "editor",
-    row = row + 6,
-    col = col,
-    width = width,
-    height = 10,
-    style = "minimal",
-    border = "rounded",
-    zindex = 150,
-  })
-  vim.wo[ui.win].number = true
-  vim.wo[ui.win].relativenumber = true
-  vim.wo[ui.win].wrap = false
-  vim.wo[ui.win].spell = false
-  vim.wo[ui.win].cursorline = true
+  local bo = vim.bo[ui.buf]
+  bo.bufhidden = "wipe"
+  bo.filetype = "keydojo"
+  bo.textwidth = 0
+  -- no completion, Copilot, auto-pairs or formatting in the way
+  for k, v in pairs({
+    completion = false,
+    copilot_disabled = true,
+    minipairs_disable = true,
+    autoformat = false,
+    autopairs_enabled = false,
+    snacks_indent = false,
+  }) do
+    vim.b[ui.buf][k] = v
+  end
+  ui.win = vim.api.nvim_open_win(ui.buf, true, vim.tbl_extend("force", base, { style = "minimal" }))
+  local wo = vim.wo[ui.win]
+  wo.number, wo.relativenumber, wo.wrap, wo.spell, wo.cursorline = true, true, false, false, true
+  wo.signcolumn, wo.foldcolumn, wo.list = "no", "0", false
+  wo.numberwidth = 3
   local buf = ui.buf
   local function map(lhs, fn)
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true })
   end
+  -- Your config may remap keys the lessons teach (a jump plugin on s and S,
+  -- a yank ring on y and p, a smarter i): in the practice buffer they are
+  -- Neovim's own again (Neovim's default mappings, like Y, stay).
+  local own = "aAbBcCdDeEfFgGhHiIjJkKlLmMnNoOpPqQrRsStTuUvVwWxXyYzZ.,;*#%$^0~{}[]<>/?:\"'@&=+-_|"
+  for _, mode in ipairs({ "n", "x", "o" }) do
+    for k in own:gmatch(".") do
+      local d = vim.fn.maparg(k, mode, false, true)
+      if d.lhs and not (d.desc or ""):match("%-default") then
+        local lhs = ({ ["<"] = "<lt>", ["|"] = "<Bar>" })[k] or k
+        vim.keymap.set(mode, lhs, lhs, { buffer = buf, nowait = true })
+      end
+    end
+  end
+  -- the hint goes a step further each time; its own keys are not counted
   local function hint()
     if ui and ui.ex and not ui.done and not ui.card then
-      ui.keys = math.max(0, ui.keys - (ui.uncount or 0))
-      ui.hint_shown = true
+      if ui.uncount then
+        ui.keys = math.max(0, ui.keys - ui.uncount)
+        table.remove(ui.typed)
+      end
+      ui.hint_level = math.min(3, ui.hint_level + 1)
       show_task()
     end
   end
   local function again()
     if ui and ui.ex and ui.card ~= "end" then
       ui.card = nil
+      if ui.session.grades[ui.i] and not ui.done then
+        ui.session.grades[ui.i] = nil
+      end
       start_item()
     end
   end
@@ -457,7 +685,6 @@ function M.run(session)
       complete(true)
     end
   end
-  -- the leader keys (not counted: the hint takes its two keys back)
   for k, fn in pairs({ h = hint, r = again, n = skip, q = M.close }) do
     map("<Leader>" .. k, function()
       if ui then
@@ -478,8 +705,6 @@ function M.run(session)
   vim.keymap.set("n", "<CR>", function()
     if ui and ui.card == "lesson" then
       ui.card = nil
-      local item = ui.session.items[ui.i]
-      item.review = item.review -- (the card is not shown again)
       return start_item()
     elseif ui and ui.card == "end" then
       return M.close()
@@ -493,6 +718,10 @@ function M.run(session)
     callback = function()
       vim.schedule(check)
     end,
+  })
+  vim.api.nvim_create_autocmd("VimResized", {
+    buffer = buf,
+    callback = layout,
   })
   local mine = ui
   vim.api.nvim_create_autocmd("BufWipeout", {

@@ -47,6 +47,12 @@ function M.topic(id)
   end)
 end
 
+-- :KeyDojoDrill [code] — more practice: what you know least.
+function M.drill(kind)
+  local items = require("keydojo.session").drill(kind ~= "" and kind or nil)
+  require("keydojo.engine").run({ items = items })
+end
+
 -- :KeyDojoReview — everything due.
 function M.review()
   local items = require("keydojo.session").due()

@@ -4,17 +4,27 @@ Practise Neovim's keys the way you would learn a language: a short lesson,
 then exercises in a real buffer, your keystrokes against the shortest way,
 and spaced repetition so what you learn stays.
 
-- **13 topics, 62 exercises**: counts and lines, words, start and end of the
+- **19 topics, 98 exercises**: counts and lines, words, start and end of the
   line, find on the line, new lines and changes, operators, text objects,
   search, paragraphs and brackets, the dot, visual mode, registers and
-  macros, undo / numbers / substitute.
+  macros, undo / numbers / substitute — then **on real code** (Lua, Python,
+  JavaScript, Go, Java, highlighted with treesitter): arguments and strings,
+  blocks and methods (`[{` `]}` `]m` `di{` `>i{`), moving and indenting lines,
+  rename and refactor (`*` `cgn` `:%s//new/g` `gUiw`), comments (`gcc` `gcip`),
+  typing in code (`ea` `S` `ct;` `gi`).
 - **A lesson card** before each topic the first time: what the keys do, in a
   few lines, and a table of them.
 - **Exercises in a real buffer**: get the cursor to a highlighted spot, or
   make the text look like the goal. The result is checked, not the keys:
   any way that gets there counts. Your keys are counted against the par
   (the shortest way); after each exercise you see the shortest way and why.
-  ★★★ at par, ★★☆ close to it, ★☆☆ done.
+  ★★★ at par, ★★☆ close to it, ★☆☆ done. The card shows the keys you type
+  as you type them and says when you are over the par.
+- **Hints in three steps**: a nudge, the first keys, the answer (★★☆ at best
+  after a hint, ★☆☆ after the answer).
+- **Your own keys out of the way**: in the practice window, keys your config
+  remaps (a jump plugin on `s`/`S`, a yank ring on `y`/`p`, …) are Neovim's
+  own, and the buffer gets no language server, completion or auto-pairs.
 - **Progression**: topics in order; the next one opens when you have learned
   80% of the current one. Any topic can be practised at any time.
 - **Spaced repetition**: each exercise sits in a box (Leitner); perfect moves
@@ -30,10 +40,11 @@ and spaced repetition so what you learn stays.
 | `:KeyDojo` | today's session: reviews due, then new exercises of the topic you are on (10) |
 | `:KeyDojoTopic [id]` | one topic (a menu without an id) |
 | `:KeyDojoReview` | everything due |
+| `:KeyDojoDrill [code]` | more practice: the exercises you know least (`code`: only the code topics) |
 | `:KeyDojoStats` | your progress |
 
-While practising (with your leader key): **Space h** hint (the best you can
-then get is ★★☆), **Space r** start the exercise again, **Space n** skip,
+While practising (with your leader key): **Space h** hint (again for the next
+step), **Space r** start the exercise again, **Space n** skip,
 **Space q** stop; **Enter** for the next one when an exercise is done, or to
 start after a lesson card. F1, F2, F3 and F10 do the same where the keyboard
 sends them (on a Mac they are brightness and media keys unless fn is held).
@@ -44,7 +55,7 @@ so it never looks like the cursor; edit exercises show the text you want.
 -- lazy.nvim
 {
   "dgrbrnl/keydojo",
-  cmd = { "KeyDojo", "KeyDojoTopic", "KeyDojoReview", "KeyDojoStats" },
+  cmd = { "KeyDojo", "KeyDojoTopic", "KeyDojoReview", "KeyDojoDrill", "KeyDojoStats" },
   keys = { { "<Leader>zk", "<Cmd>KeyDojo<CR>", desc = "Practise vim keys" } },
   opts = {}, -- file = path to the progress file, daily_size = 10
 }

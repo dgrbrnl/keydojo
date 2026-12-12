@@ -35,7 +35,17 @@ lib.run(function()
     end
   end
   lib.check(("%d topics, %d exercises, all well formed"):format(#lessons, n_ex), #bad == 0, vim.inspect(bad))
-  lib.check("13 topics, 60+ exercises", #lessons == 13 and n_ex >= 60, n_ex)
+  lib.check("19 topics, 95+ exercises", #lessons == 19 and n_ex >= 95, n_ex)
+  local code_n, langs_ok = 0, true
+  for _, t in ipairs(lessons) do
+    if t.id:match("^code_") then
+      for _, ex in ipairs(t.exercises) do
+        code_n = code_n + 1
+        langs_ok = langs_ok and require("keydojo.engine").langs[ex.lang] ~= nil
+      end
+    end
+  end
+  lib.check("30+ code exercises, each with a known language", code_n >= 30 and langs_ok, code_n)
 
   -- keys: <Esc>, <CR>, <C-v> count as one
   lib.check(
@@ -48,6 +58,8 @@ lib.run(function()
       and engine.grade(5, 3) == "good"
       and engine.grade(9, 3) == "done"
       and engine.grade(3, 3, true) == "good"
+      and engine.grade(3, 3, 2) == "good"
+      and engine.grade(3, 3, 3) == "done"
   )
 
   -- every exercise, played with its solution in the real practice window:
@@ -107,6 +119,63 @@ lib.run(function()
   )
   engine.close()
 
+  -- code: highlighted as its language (treesitter; lua's parser ships with
+  -- Neovim), comment string and indent from it, no filetype of its own
+  local tc, exc = session.find("code_comments.gcc")
+  ui = engine.run({ items = { { topic = tc, ex = exc } } })
+  vim.wait(20)
+  lib.check(
+    "code: lua highlighting, -- comments, filetype stays keydojo",
+    vim.treesitter.highlighter.active[ui.buf] ~= nil
+      and vim.bo[ui.buf].commentstring == "-- %s"
+      and vim.bo[ui.buf].filetype == "keydojo",
+    vim.inspect({ vim.bo[ui.buf].commentstring, vim.bo[ui.buf].syntax })
+  )
+  local pc = vim.api.nvim_win_get_config(ui.win)
+  local function chunk_text(t)
+    return type(t) == "table" and (t[1] and t[1][1] or "") or (t or "")
+  end
+  lib.check(
+    "practice window: language title, keys in the footer",
+    chunk_text(pc.title):find("lua", 1, true) and chunk_text(pc.footer):find("hint", 1, true) ~= nil,
+    vim.inspect({ pc.title, pc.footer })
+  )
+  engine.close()
+
+  -- hints in three steps, the typed keys shown, over par said
+  ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
+  vim.wait(20)
+  vim.api.nvim_feedkeys("wwb", "tx", false)
+  for _ = 1, 3 do
+    vim.api.nvim_feedkeys(vim.keycode("<F1>"), "tx", false)
+  end
+  vim.wait(20)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  lib.check(
+    "third hint: the answer; typed keys on the card",
+    ui.hint_level == 3 and info:find("answer  3w", 1, true) and info:find("wwb", 1, true) ~= nil,
+    info
+  )
+  lib.check("over par is said", info:find("over par", 1, true) ~= nil, info)
+  engine.close()
+  ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
+  vim.wait(20)
+  vim.api.nvim_feedkeys(vim.keycode("<F1><F1>"), "tx", false)
+  vim.wait(20)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  lib.check("second hint: the first keys", info:find("starts with  3 …", 1, true) ~= nil, info)
+  vim.api.nvim_feedkeys("3w", "tx", false)
+  vim.wait(500, function()
+    return ui.done
+  end, 10)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  lib.check(
+    "result: you and the shortest side by side",
+    info:find("you       3w", 1, true) and info:find("shortest  3w", 1, true) ~= nil,
+    info
+  )
+  engine.close()
+
   -- skip (F3) and hint (F1)
   ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
   vim.wait(20)
@@ -130,14 +199,16 @@ lib.run(function()
   info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
   lib.check(
     "Space h: the hint, its keys not counted; the card names Space keys",
-    ui.hint_shown and ui.keys == 1 and info:find("Space h hint", 1, true) ~= nil,
-    vim.inspect({ keys = ui.keys, hint = ui.hint_shown, info = info })
+    ui.hint_level == 1
+      and ui.keys == 1
+      and vim.inspect(vim.api.nvim_win_get_config(ui.win).footer):find("Space h hint", 1, true) ~= nil,
+    vim.inspect({ keys = ui.keys, hint = ui.hint_level, info = info })
   )
   vim.api.nvim_feedkeys(" r", "tx", false)
   vim.wait(20)
   lib.check(
     "Space r: again from the start",
-    ui.keys == 0 and not ui.hint_shown and vim.api.nvim_win_get_cursor(ui.win)[2] == 0
+    ui.keys == 0 and ui.hint_level == 0 and vim.api.nvim_win_get_cursor(ui.win)[2] == 0
   )
   vim.api.nvim_feedkeys(" n", "tx", false)
   vim.wait(50)
@@ -238,6 +309,17 @@ lib.run(function()
   vim.wait(20)
   lib.check("the card only once", ui.card == nil)
   engine.close()
+
+  -- drill: what you know least; code drill only code topics
+  local drill = session.drill("code")
+  local all_code = #drill == 10
+  for _, it in ipairs(drill) do
+    all_code = all_code and it.topic.id:match("^code_") ~= nil
+  end
+  lib.check("code drill: 10 from the code topics", all_code, #drill)
+  drill = session.drill()
+  lib.check("drill: from the topics reached", #drill > 0 and not drill[1].topic.id:match("^code_"), #drill)
+  lib.check(":KeyDojoDrill", vim.fn.exists(":KeyDojoDrill") == 2)
 
   -- stats
   local text = {}

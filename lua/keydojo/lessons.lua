@@ -8,7 +8,7 @@
 --   does; hint: a nudge when asked for (F1).
 -- tests/keydojo_spec.lua plays every solution and checks it reaches the
 -- goal in exactly par keys.
-return {
+local lessons = {
   {
     id = "counts",
     title = "Counts and lines",
@@ -43,6 +43,7 @@ return {
       },
       {
         id = "counts.last",
+        lang = "lua",
         kind = "move",
         check = "row",
         goal = "Go to the last line",
@@ -176,6 +177,7 @@ return {
       },
       {
         id = "line.append",
+        lang = "lua",
         kind = "edit",
         goal = "Add ';' at the end of the line",
         text = "{c}local x = 1",
@@ -186,6 +188,7 @@ return {
       },
       {
         id = "line.insert",
+        lang = "lua",
         kind = "edit",
         goal = "Comment out the line: add '-- ' before print",
         text = "    print(va{c}lue)",
@@ -447,6 +450,7 @@ return {
       },
       {
         id = "objects.braces",
+        lang = "lua",
         kind = "edit",
         goal = "Change the table's content to 'x = 2'",
         text = "local t = { a{c} = 1 }",
@@ -467,6 +471,7 @@ return {
       },
       {
         id = "objects.tag",
+        lang = "html",
         kind = "edit",
         goal = "Change the text inside the tag to 'Bye'",
         text = "<p>He{c}llo</p>",
@@ -493,6 +498,7 @@ return {
     exercises = {
       {
         id = "search.slash",
+        lang = "lua",
         kind = "move",
         goal = "Go to 'result'",
         text = "{c}local a = 1\nlocal b = 2\nlocal c = a + b\nreturn {t}result",
@@ -511,6 +517,7 @@ return {
       },
       {
         id = "search.star",
+        lang = "lua",
         kind = "move",
         goal = "Go to the next 'total'",
         text = "local {c}total = 0\nfor i = 1, 3 do\n  {t}total = total + i\nend",
@@ -554,6 +561,7 @@ return {
     exercises = {
       {
         id = "jumps.next",
+        lang = "lua",
         kind = "move",
         check = "row",
         goal = "Go to the blank line after this block",
@@ -618,6 +626,7 @@ return {
     exercises = {
       {
         id = "repeat.lines",
+        lang = "lua",
         kind = "edit",
         goal = "Add ';' at the end of all three lines",
         text = "{c}local a = 1\nlocal b = 2\nlocal c = 3",
@@ -790,10 +799,11 @@ return {
       },
       {
         id = "changes.add",
+        lang = "yaml",
         kind = "edit",
         goal = "Make the port 8085",
-        text = "{c}port 8080",
-        expected = "port 8085",
+        text = "{c}port: 8080",
+        expected = "port: 8085",
         solution = "5<C-a>",
         why = "A count with Ctrl-a adds that much.",
         hint = "a count, then Ctrl-a",
@@ -810,6 +820,7 @@ return {
       },
       {
         id = "changes.file",
+        lang = "lua",
         kind = "edit",
         goal = "Replace 'foo' with 'bar' everywhere",
         text = "{c}foo = 1\nprint(foo)\nreturn foo",
@@ -821,3 +832,7 @@ return {
     },
   },
 }
+
+-- then the same keys on real code
+vim.list_extend(lessons, require("keydojo.lessons_code"))
+return lessons
