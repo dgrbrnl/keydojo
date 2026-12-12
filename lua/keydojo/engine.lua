@@ -15,8 +15,8 @@ local M = {}
 
 M.stars = { perfect = "★★★", good = "★★☆", done = "★☆☆", missed = "☆☆☆" }
 
--- Grades: keys against the par (the shortest way). Hints cap them: a nudge
--- or the first keys at ★★☆, the whole answer at ★☆☆. (hint: 0-3; true = 1)
+-- Grades: keys against the par (the shortest way). Hints cap them: the
+-- next step shown at ★★☆, the whole way at ★☆☆. (hint: 0-2; true = 1)
 function M.grade(keys, par, hint)
   hint = hint == true and 1 or hint or 0
   local g
@@ -27,7 +27,7 @@ function M.grade(keys, par, hint)
   else
     g = "done"
   end
-  if hint >= 3 then
+  if hint >= 2 then
     g = "done"
   elseif hint >= 1 and g == "perfect" then
     g = "good"
@@ -509,18 +509,15 @@ end
 local function hint_text(ex, level)
   local g = ui.guide
   if level == 1 then
-    return "hint  ", (ex.hint or "") .. (g and "   · watch the blue: where it takes you" or "")
-  elseif level == 2 then
     if g then
-      return "next  ", ("%s  %s   · the blue shows where it lands"):format(g.first[1], g.first[2])
+      return "next  ", ("%s  %s"):format(g.first[1], g.first[2])
     end
-    local t = M.tokens(ex.solution)
-    return "starts with  ", table.concat(vim.list_slice(t, 1, math.max(1, math.floor(#t / 2)))) .. " …"
+    return "hint  ", ex.hint or ""
   end
   if g and g.keys ~= ex.solution then
-    return "from here  ", g.keys .. "   · the blue plays it"
+    return "from here  ", g.keys
   end
-  return "answer  ", ex.solution .. (g and "   · the blue plays it" or "")
+  return "answer  ", ex.solution
 end
 
 -- What the hint shows on the text: from where the cursor is now, the way
@@ -547,9 +544,9 @@ local function guide()
   end
   local steps = require("keydojo.explain").steps(keys, { merge = false })
   ui.guide = { first = steps[1], keys = keys }
-  local show = ui.hint_level >= 3 and keys or steps[1][1]
+  local show = ui.hint_level >= 2 and keys or steps[1][1]
   local path = M.path(lines, cur, show)
-  ghost_show(path, ui.hint_level >= 3 and "← the way" or ("← " .. steps[1][1]))
+  ghost_show(path, ui.hint_level >= 2 and "← the way" or ("← " .. steps[1][1]))
 end
 
 local FOOT_TASK = function()
@@ -596,7 +593,7 @@ local function show_task()
   end
   if over then
     keys[#keys + 1] = {
-      ("    over par — %s to start again (stops at %d)"):format(lead("r"), M.limit(par)),
+      ("    over par — %s to start again"):format(lead("r")),
       "KeyDojoMeh",
     }
   end
@@ -608,9 +605,30 @@ local function show_task()
     local label, text = hint_text(ex, ui.hint_level)
     rows[#rows + 1] = {
       { label, "KeyDojoDim" },
-      { text, ui.hint_level == 3 and "KeyDojoKey" or "KeyDojoHint" },
-      { ui.hint_level < 3 and ("    %s for more"):format(lead("h")) or "", "KeyDojoDim" },
+      { text, ui.hint_level == 2 and "KeyDojoKey" or "KeyDojoHint" },
+      {
+        ui.hint_level < 2 and ("   · blue: where it takes you · %s the whole way"):format(lead("h"))
+          or "   · blue: the way",
+        "KeyDojoDim",
+      },
     }
+  end
+  -- the time left, as a bar: when it runs out the answer is shown
+  if ui.deadline then
+    local limit = M.time_limit(par)
+    local left = math.max(0, (ui.deadline - vim.uv.hrtime()) / 1e9)
+    local n = math.floor(left / limit * 20 + 0.5)
+    local group = left > limit * 0.5 and "KeyDojoGood" or left > limit * 0.25 and "KeyDojoMeh" or "KeyDojoBad"
+    rows[#rows + 1] = {
+      { "time  ", "KeyDojoDim" },
+      { string.rep("▰", n), group },
+      { string.rep("▱", 20 - n), "KeyDojoDim" },
+      { ("  %.1f s"):format(left), group },
+      { "   then the answer is shown", "KeyDojoDim" },
+    }
+  end
+  if ui.retry then
+    rows[#rows + 1] = { { "your turn: do it the way you just saw", "KeyDojoHint" } }
   end
   set_card(rows)
 end
@@ -635,7 +653,7 @@ local function lesson_card(topic)
     rows[#rows + 1] = { { l } }
   end
   rows[#rows + 1] = {}
-  rows[#rows + 1] = { { "Enter ▸ start", "KeyDojoKey" }, { ("    %s stop"):format(lead("q")), "KeyDojoDim" } }
+  rows[#rows + 1] = { { "Enter ▸ start", "KeyDojoKey" }, { "    q stop", "KeyDojoDim" } }
   return rows
 end
 
@@ -657,6 +675,76 @@ local function practice_rows(rows, lang_title)
 end
 
 local start_item -- (forward)
+
+-- The clock: each exercise has a few seconds (5, more for longer ways);
+-- when they run out the answer is shown, then you try once more.
+M.timer = true
+function M.time_limit(par)
+  return math.max(5, math.floor((2 + 0.8 * par) * 2 + 0.5) / 2)
+end
+local clock
+local function clock_stop()
+  if clock then
+    clock:stop()
+    clock:close()
+    clock = nil
+  end
+end
+local complete -- (forward)
+local function clock_start()
+  clock_stop()
+  ui.deadline = nil
+  if not M.timer then
+    return
+  end
+  ui.deadline = vim.uv.hrtime() + M.time_limit(M.par(ui.ex)) * 1e9
+  local last
+  clock = vim.uv.new_timer()
+  clock:start(
+    100,
+    100,
+    vim.schedule_wrap(function()
+      if not clock then
+        return
+      end
+      if not ui or ui.done or ui.card or not ui.deadline then
+        return clock_stop()
+      end
+      local left = (ui.deadline - vim.uv.hrtime()) / 1e9
+      if left <= 0 then
+        clock_stop()
+        return complete("time")
+      end
+      local shown = math.floor(left * 10)
+      if shown ~= last then
+        last = shown
+        show_task()
+      end
+    end)
+  )
+end
+M.clock_stop = clock_stop
+
+-- Keys between exercises (a result, a menu): plain keys, no leader, so no
+-- other plugin (a which-key menu on your leader) gets in the way. While
+-- you practise they are the keys they always are.
+local menu_maps = {}
+local function menu(keys)
+  if not (ui and vim.api.nvim_buf_is_valid(ui.buf)) then
+    return
+  end
+  for lhs in pairs(menu_maps) do
+    pcall(vim.keymap.del, "n", lhs, { buffer = ui.buf })
+    if ui.own_maps and ui.own_maps[lhs] then -- (your config remaps it: Neovim's own)
+      vim.keymap.set("n", lhs, lhs, { buffer = ui.buf, nowait = true })
+    end
+  end
+  menu_maps = {}
+  for lhs, fn in pairs(keys or {}) do
+    vim.keymap.set("n", lhs, fn, { buffer = ui.buf, nowait = true })
+    menu_maps[lhs] = true
+  end
+end
 
 local function finish_session()
   local s = ui.session
@@ -683,7 +771,10 @@ local function finish_session()
   local streak = store.streak()
   local nxt = M.next_topic()
   ui.next_topic = nxt
-  titles("keydojo · session done", "results", ("Enter close · %s stop"):format(lead("q")))
+  clock_stop()
+  vim.fn.setreg("/", "")
+  pcall(vim.cmd.nohlsearch)
+  titles("keydojo · session done", "results", "n next lesson · r again · t topics · d drill · q close")
   local function act(k, what)
     return { { k, "KeyDojoKey" }, { "  " .. what, "KeyDojoDim" } }
   end
@@ -697,11 +788,29 @@ local function finish_session()
     },
     {},
     { { "What next?", "KeyDojoGoal" } },
-    act(lead("n") .. "    ", "next lesson: " .. (nxt and nxt.title or "a drill")),
-    act(lead("r") .. "    ", "this lesson again"),
-    act(lead("t") .. "    ", "pick a topic"),
-    act(lead("d") .. "    ", "a drill: what you know least, and fresh ones"),
-    act("Enter      ", "close  ·  :KeyDojoStats for your progress"),
+    act("n      ", "next lesson: " .. (nxt and nxt.title or "a drill")),
+    act("r      ", "this lesson again"),
+    act("t      ", "pick a topic"),
+    act("d      ", "a drill: what you know least, and fresh ones"),
+    act("q Enter", "close  ·  :KeyDojoStats for your progress"),
+  })
+  menu({
+    n = function()
+      M.next_lesson()
+    end,
+    r = function()
+      M.again()
+    end,
+    t = function()
+      M.close()
+      require("keydojo").topic()
+    end,
+    d = function()
+      require("keydojo").drill()
+    end,
+    q = function()
+      M.close()
+    end,
   })
   if s.on_done then
     s.on_done(s.results)
@@ -741,6 +850,28 @@ local function repeat_session()
     }
   end
   M.run({ items = items, kind = ui.session.kind })
+end
+
+-- r: the exercise again (after one), the lesson again (at the end).
+function M.again()
+  if not ui then
+    return
+  end
+  if ui.card == "end" then
+    return repeat_session()
+  end
+  if ui.ex and ui.card ~= "watch" then
+    ui.card = nil
+    start_item()
+  end
+end
+
+-- n at the end: the next lesson (or a drill when there is none).
+function M.next_lesson()
+  if ui and ui.next_topic then
+    return M.run({ items = require("keydojo.session").topic(ui.next_topic), kind = "topic" })
+  end
+  require("keydojo").drill()
 end
 
 local function next_item()
@@ -790,7 +921,11 @@ local function result_card(reason, grade, played)
   local text = ({
     skip = "  skipped",
     over = ("  stopped at %d keys · par %d"):format(ui.keys, par),
+    time = ("  time's up (%g s) · here is the way"):format(M.time_limit(par)),
   })[reason] or ("  %d keys · par %d"):format(ui.keys, par)
+  if ui.retry and not reason then
+    text = text .. "  · second try"
+  end
   local head = {
     { M.stars[grade], grade == "perfect" and "KeyDojoGood" or grade == "missed" and "KeyDojoBad" or "KeyDojoMeh" },
     { text },
@@ -847,20 +982,20 @@ local function result_card(reason, grade, played)
   local acts = {}
   local function act(k, what, main)
     acts[#acts + 1] = { k, main and "KeyDojoKey" or "KeyDojoHint" }
-    acts[#acts + 1] = { " " .. what .. "    ", "KeyDojoDim" }
+    acts[#acts + 1] = { " " .. what .. "   ", "KeyDojoDim" }
   end
-  if reason then
-    act(lead("r"), "try it yourself", true)
-    act("Enter", "next")
+  if ui.demo and ui.retry_next then
+    act("", "then your turn", true)
   else
     act("Enter", "next", true)
-    act(lead("r"), "again")
+    act("r", "again")
+    if #ui.typed > 0 and reason ~= "skip" then
+      act("p", "replay yours")
+    end
+    act("s", "watch the shortest")
+    act("← →", "step")
+    act("q", "stop")
   end
-  if #ui.typed > 0 and reason ~= "skip" then
-    act(lead("p"), "replay yours")
-  end
-  act(lead("s"), "watch the shortest")
-  act("← →", "step by step")
   rows[#rows + 1] = acts
   set_card(rows)
 end
@@ -868,19 +1003,27 @@ end
 -- reason: nil (reached), "skip", "over" (too many keys). Skipped or
 -- stopped: it counts as missed (back to box 1) and the shortest way is
 -- played on the text from the start.
-local function complete(reason)
+-- reason: nil (reached), "skip", "over" (too many keys), "time" (the
+-- clock ran out). Not reached: missed (back to box 1); the shortest way is
+-- played on the text from the start — and after "over" or "time" you try
+-- once more right away (a second try isn't recorded).
+complete = function(reason)
   if ui.done then
     return
   end
   ui.done = true
   pulse_stop()
+  clock_stop()
+  ghost_clear()
   local ex, par = ui.ex, M.par(ui.ex)
   local grade = reason and "missed" or M.grade(ui.keys, par, ui.hint_level)
   local keys = not reason and ui.keys or nil
   ui.ms = not reason and ui.t0 and (vim.uv.hrtime() - ui.t0) / 1e6 or nil
-  store.record(ex.id, grade, keys, par, ui.ms)
-  table.insert(ui.session.results, { id = ex.id, grade = grade, keys = keys, par = par })
-  ui.session.grades[ui.i] = grade
+  if not ui.retry then
+    store.record(ex.id, grade, keys, par, ui.ms)
+    table.insert(ui.session.results, { id = ex.id, grade = grade, keys = keys, par = par })
+    ui.session.grades[ui.i] = grade
+  end
   ui.grade, ui.reason = grade, reason
   if vim.api.nvim_get_mode().mode ~= "n" then
     vim.cmd.stopinsert()
@@ -890,10 +1033,29 @@ local function complete(reason)
   titles(
     "keydojo · " .. ui.session.items[ui.i].topic.title,
     ex.lang or "text",
-    ("Enter next · ← → steps · %s again · %s stop"):format(lead("r"), lead("q"))
+    "Enter next · r again · p yours · s shortest · ← → step · q stop"
   )
+  menu({
+    r = function()
+      M.again()
+    end,
+    p = function()
+      M.watch("yours")
+    end,
+    s = function()
+      M.watch("shortest")
+    end,
+    q = function()
+      M.close()
+    end,
+  })
   if reason then
-    demo()
+    -- the way, played; then (too slow or too long) your second try
+    ui.retry_next = (reason == "time" or reason == "over") and not ui.retry
+    demo(nil, "shortest", false, ui.retry_next and function()
+      ui.retry_next = nil
+      start_item(true)
+    end or nil)
   else
     result_card(nil, grade)
   end
@@ -999,10 +1161,14 @@ local function demo_show(i)
     ghost_at(trail[j], "KeyDojoTrail")
   end
   vim.bo[ui.buf].modifiable = false
-  result_card(ui.reason, ui.grade, i)
+  if ui.card == "watch" then
+    M.watch_card(i)
+  else
+    result_card(ui.reason, ui.grade, i)
+  end
 end
 
-demo = function(keys, who, by_hand)
+demo = function(keys, who, by_hand, on_end)
   local mine = {}
   ui.demo = not by_hand and mine or nil
   ui.demo_keys, ui.demo_who = keys or ui.ex.solution, who or "shortest"
@@ -1016,6 +1182,13 @@ demo = function(keys, who, by_hand)
       vim.defer_fn(function()
         step(i + 1)
       end, i == 0 and M.demo_ms * 1.2 or M.demo_ms)
+    elseif on_end then
+      vim.defer_fn(function()
+        if ui and ui.demo == mine then
+          ui.demo = nil
+          on_end()
+        end
+      end, M.demo_ms * 1.5)
     else
       ui.demo = nil
       result_card(ui.reason, ui.grade, i)
@@ -1047,13 +1220,39 @@ function M.step(d)
   demo_show(math.max(0, math.min(#ui.demo_steps, (ui.demo_i or 0) + d)))
   return true
 end
-M.watch = function(who) -- (Space p / Space s after an exercise)
-  if ui and ui.done and ui.ex and not ui.card then
-    demo(who == "yours" and table.concat(ui.typed) or nil, who)
+
+-- New to you: watch the shortest way first (each step lit, what it does),
+-- then it's your turn on the same text.
+M.watch_first = true
+function M.watch_card(i)
+  local st = ui.demo_steps
+  local rows = {
+    spread({ { "Watch first: ", "KeyDojoDim" }, { ui.ex.goal, "KeyDojoGoal" } }, dots()),
+  }
+  local row = { { "watch     ", "KeyDojoDim" } }
+  for j, x in ipairs(st) do
+    local shown = x[2]:match("^typed '") and x[2]:sub(7) or x[1]
+    row[#row + 1] = { " " .. shown .. " ", j == i and "KeyDojoNow" or j < i and "KeyDojoKey" or "KeyDojoDim" }
   end
+  rows[#rows + 1] = row
+  local now = st[i]
+  rows[#rows + 1] = now
+      and {
+        { "          " },
+        { now[2]:match("^typed '") and now[2]:sub(7) or now[1], "KeyDojoNow" },
+        { "  " .. (now[2]:match("^typed '") and "typed" or now[2]), "KeyDojoHint" },
+      }
+    or { { "          the text as it starts", "KeyDojoDim" } }
+  rows[#rows + 1] = { { "why       ", "KeyDojoDim" }, { ui.ex.why } }
+  rows[#rows + 1] = {}
+  rows[#rows + 1] = {
+    { i >= #st and "your turn next" or "then it's your turn", "KeyDojoHint" },
+    { "    Enter skip ahead · q stop", "KeyDojoDim" },
+  }
+  set_card(rows)
 end
 
-start_item = function()
+start_item = function(retry)
   local item = ui.session.items[ui.i]
   local d = store.load()
   if not item.ex and item.make then -- (made when reached)
@@ -1073,25 +1272,59 @@ start_item = function()
     store.save()
     ui.card = "lesson"
     practice_rows(key_table(item.topic))
-    titles("keydojo · new topic", "the keys", "Enter start")
+    titles("keydojo · new topic", "the keys", "Enter start · q stop")
     set_card(lesson_card(item.topic))
+    menu({
+      q = function()
+        M.close()
+      end,
+    })
     return
   end
   ui.card = nil
+  ui.retry = retry or nil
   ui.parsed = M.parse(item.ex)
   ui.keys, ui.typed, ui.hint_level, ui.done, ui.t0, ui.ms = 0, {}, 0, false, nil, nil
   ui.counting = false
   vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
   vim.wo[ui.win].number, vim.wo[ui.win].relativenumber, vim.wo[ui.win].cursorline = true, true, true
   ui.demo, ui.note, ui.demo_steps, ui.demo_i, ui.guide = nil, nil, nil, nil, nil
+  ui.deadline = nil
   ghost_clear()
+  clock_stop()
+  menu(nil)
+  vim.fn.setreg("/", "")
+  pcall(vim.cmd.nohlsearch)
   M.load(ui.ex, ui.parsed, ui.buf, ui.win)
   ui.base = vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false) -- (after its setup keys)
   mark()
   if (ui.ex.kind == "move" and ui.parsed.target) or ui.ex.mark then
     pulse_start()
   end
+  -- new to you (and not made on the spot): watch it first
+  ui.watched = ui.watched or {}
+  if
+    M.watch_first
+    and not retry
+    and not ui.watched[ui.ex.id]
+    and not ui.ex.id:match("^gen:")
+    and not store.get(ui.ex.id)
+  then
+    ui.watched[ui.ex.id] = true
+    ui.card = "watch"
+    titles("keydojo · " .. item.topic.title, ui.ex.lang or "text", "Enter skip ahead · q stop")
+    menu({
+      q = function()
+        M.close()
+      end,
+    })
+    demo(nil, "first", false, function()
+      start_item()
+    end)
+    return
+  end
   titles("keydojo · " .. item.topic.title, ui.ex.lang or "text", FOOT_TASK())
+  clock_start()
   show_task()
   ui.counting = true
 end
@@ -1139,6 +1372,7 @@ function M.close()
   vim.on_key(nil, keys_ns)
   pulse_stop()
   ghost_clear()
+  clock_stop()
   for _, w in ipairs({ ui.win, ui.info_win, ui.backdrop }) do
     if w and vim.api.nvim_win_is_valid(w) then
       vim.api.nvim_win_close(w, true)
@@ -1221,6 +1455,10 @@ function M.run(session)
       if d.lhs and not (d.desc or ""):match("%-default") then
         local lhs = ({ ["<"] = "<lt>", ["|"] = "<Bar>" })[k] or k
         vim.keymap.set(mode, lhs, lhs, { buffer = buf, nowait = true })
+        if mode == "n" then
+          ui.own_maps = ui.own_maps or {}
+          ui.own_maps[lhs] = true
+        end
       end
     end
   end
@@ -1231,60 +1469,21 @@ function M.run(session)
         ui.keys = math.max(0, ui.keys - ui.uncount)
         table.remove(ui.typed)
       end
-      ui.hint_level = math.min(3, ui.hint_level + 1)
+      ui.hint_level = math.min(2, ui.hint_level + 1)
       guide()
       show_task()
     end
   end
   local function again()
-    if ui and ui.card == "end" then
-      return repeat_session()
-    end
-    if ui and ui.ex and ui.card ~= "end" then
-      ui.card = nil
-      if ui.session.grades[ui.i] and not ui.done then
-        ui.session.grades[ui.i] = nil
-      end
-      start_item()
-    end
+    M.again()
   end
   local function skip()
-    if ui and ui.card == "end" then
-      local t = ui.next_topic
-      if t then
-        return M.run({ items = require("keydojo.session").topic(t), kind = "topic" })
-      end
-      return require("keydojo").drill()
-    end
     if ui and ui.ex and not ui.done and not ui.card then
       complete("skip")
     end
   end
-  local function topics()
-    if ui and ui.card == "end" then
-      M.close()
-      require("keydojo").topic()
-    end
-  end
-  local function drill()
-    if ui and ui.card == "end" then
-      require("keydojo").drill()
-    end
-  end
-  for k, fn in pairs({
-    h = hint,
-    r = again,
-    n = skip,
-    q = M.close,
-    t = topics,
-    d = drill,
-    p = function()
-      M.watch("yours")
-    end,
-    s = function()
-      M.watch("shortest")
-    end,
-  }) do
+  -- while practising (your leader): hint, again, skip, stop
+  for k, fn in pairs({ h = hint, r = again, n = skip, q = M.close }) do
     map("<Leader>" .. k, function()
       if ui then
         ui.uncount = 2
@@ -1313,6 +1512,12 @@ function M.run(session)
     if ui and ui.card == "lesson" then
       ui.card = nil
       return start_item()
+    elseif ui and ui.card == "watch" then -- (skip ahead: your turn)
+      ui.demo = nil
+      return start_item()
+    elseif ui and ui.done and ui.retry_next then -- (straight to the second try)
+      ui.demo, ui.retry_next = nil, nil
+      return start_item(true)
     elseif ui and ui.card == "end" then
       return M.close()
     elseif ui and ui.done then

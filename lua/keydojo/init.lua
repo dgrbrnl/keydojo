@@ -10,6 +10,11 @@ function M.setup(opts)
   end
   local s = require("keydojo.session")
   s.daily_size = opts.daily_size or s.daily_size
+  for _, k in ipairs({ "timer", "watch_first" }) do -- (true / false)
+    if opts[k] ~= nil then
+      require("keydojo.engine")[k] = opts[k]
+    end
+  end
   if opts.breathe ~= nil then -- (seconds a breath of the target; false: still)
     require("keydojo.engine").breathe = opts.breathe
   end

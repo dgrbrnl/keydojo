@@ -7,6 +7,8 @@ lib.run(function()
   local engine = require("keydojo.engine")
   local session = require("keydojo.session")
   local lessons = require("keydojo.lessons")
+  -- (most checks type straight away: no watching first, no clock)
+  engine.watch_first, engine.timer = false, false
 
   -- the lessons are well formed
   local ids, bad = {}, {}
@@ -58,8 +60,8 @@ lib.run(function()
       and engine.grade(5, 3) == "good"
       and engine.grade(9, 3) == "done"
       and engine.grade(3, 3, true) == "good"
-      and engine.grade(3, 3, 2) == "good"
-      and engine.grade(3, 3, 3) == "done"
+      and engine.grade(3, 3, 1) == "good"
+      and engine.grade(3, 3, 2) == "done"
   )
 
   -- every exercise, played with its solution in the real practice window:
@@ -176,23 +178,20 @@ lib.run(function()
   vim.wait(20)
   info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
   lib.check(
-    "third hint: the answer; typed keys on the card",
-    ui.hint_level == 3
-      and info:find("from here  2w", 1, true)
-      and info:find("the blue plays it", 1, true)
-      and info:find("wwb", 1, true) ~= nil,
+    "second hint: the whole way from here; typed keys on the card",
+    ui.hint_level == 2 and info:find("from here  2w", 1, true) and info:find("wwb", 1, true) ~= nil,
     info
   )
   lib.check("over par is said", info:find("over par", 1, true) ~= nil, info)
   engine.close()
   ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
   vim.wait(20)
-  vim.api.nvim_feedkeys(vim.keycode("<F1><F1>"), "tx", false)
+  vim.api.nvim_feedkeys(vim.keycode("<F1>"), "tx", false)
   vim.wait(20)
   info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
   local ghosts = #vim.api.nvim_buf_get_extmarks(ui.buf, vim.api.nvim_create_namespace("keydojo_ghost"), 0, -1, {})
   lib.check(
-    "second hint: the first step from here, explained, and a ghost cursor shows where it lands",
+    "first hint: the next step, explained, and a ghost cursor shows where it lands",
     info:find("next  3w  3× to the next word", 1, true) and ghosts > 0,
     { info, ghosts }
   )
@@ -236,8 +235,8 @@ lib.run(function()
   vim.wait(20)
   vim.api.nvim_feedkeys(string.rep("l", engine.limit(2)), "tx", false)
   vim.wait(400, function()
-    return ui.done and not ui.demo
-  end, 10)
+    return ui.done and ui.demo_steps and ui.demo_i == #ui.demo_steps
+  end, 5)
   info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
   lib.check(
     "past the limit: stopped, missed, the shortest way played to the target",
@@ -248,6 +247,10 @@ lib.run(function()
       and info:find("shortest way", 1, true) ~= nil,
     info
   )
+  vim.wait(300, function()
+    return ui.retry and not ui.done
+  end, 10)
+  lib.check("… then a second try, not recorded", ui.retry and not ui.done and #ui.session.results == 1)
   local edit_t, edit_ex = session.find("objects.ciw")
   engine.close()
   ui = engine.run({ items = { { topic = edit_t, ex = edit_ex } } })
@@ -285,7 +288,7 @@ lib.run(function()
   vim.api.nvim_feedkeys(vim.keycode("<F1>"), "tx", false)
   vim.wait(20)
   info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
-  lib.check("F1 shows the hint", info:find("a count with w", 1, true) ~= nil, info)
+  lib.check("F1 shows the hint: the next step", info:find("next  3w", 1, true) ~= nil, info)
   vim.api.nvim_feedkeys("3w", "tx", false)
   vim.wait(500, function()
     return ui.done
@@ -579,6 +582,56 @@ lib.run(function()
   )
   engine.close()
 
+  -- the clock: when it runs out the way is shown, then a second try
+  engine.timer = true
+  local tc2, exc2 = session.find("words.back")
+  store.load().intro[tc2.id] = true
+  local limit_was = engine.time_limit
+  engine.time_limit = function()
+    return 0.3
+  end
+  ui = engine.run({ items = { { topic = tc2, ex = exc2 } } })
+  vim.wait(60)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  local bar = info:find("time  ", 1, true) ~= nil
+  vim.wait(1000, function()
+    return ui.done
+  end, 10)
+  lib.check(
+    "clock: a bar, then time's up = missed, the way played",
+    bar and ui.reason == "time" and ui.session.results[1].grade == "missed",
+    info
+  )
+  engine.close()
+  engine.time_limit, engine.timer = limit_was, false
+  lib.check("time limits: 5 s, more for long ways", engine.time_limit(2) == 5 and engine.time_limit(15) == 14)
+
+  -- new to you: watch it first, then your turn
+  engine.watch_first, engine.demo_ms = true, 10
+  vim.fn.delete(vim.g.keydojo_file)
+  store.reset_cache()
+  local tw1, exw1 = session.find("find.t")
+  store.load().intro[tw1.id] = true
+  ui = engine.run({ items = { { topic = tw1, ex = exw1 } } })
+  vim.wait(20)
+  local watching = ui.card == "watch"
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  vim.wait(500, function()
+    return ui.card == nil and not ui.done
+  end, 10)
+  lib.check(
+    "watch first: the way played with what it does, then your turn",
+    watching and info:find("Watch first", 1, true) and ui.card == nil and ui.counting,
+    info
+  )
+  vim.api.nvim_feedkeys("t,", "tx", false)
+  vim.wait(300, function()
+    return ui.done
+  end, 10)
+  lib.check("… and your turn counts", ui.session.results[1] and ui.session.results[1].grade == "perfect")
+  engine.close()
+  engine.watch_first, engine.demo_ms = false, 1000
+
   -- your keys in words
   local explain = require("keydojo.explain")
   local function said(keys)
@@ -613,13 +666,13 @@ lib.run(function()
   end, 10)
   info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
   local explained = info:find("b back a word", 1, true) and info:find("cw change to the next word", 1, true)
-  vim.api.nvim_feedkeys(" p", "tx", false)
+  vim.api.nvim_feedkeys("p", "tx", false)
   vim.wait(400, function()
     return not ui.demo
   end, 10)
   info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
   lib.check(
-    "result: your keys in words; Space p replays them; the editor dimmed",
+    "result: your keys in words; p replays them; the editor dimmed",
     explained
       and info:find("that's how you did it", 1, true)
       and vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false)[1] == "the slow brown"
@@ -641,7 +694,7 @@ lib.run(function()
   local menu = ui.card == "end"
     and info:find("next lesson: Search", 1, true)
     and info:find("this lesson again", 1, true)
-  vim.api.nvim_feedkeys(" r", "tx", false)
+  vim.api.nvim_feedkeys("r", "tx", false)
   vim.wait(50)
   local again_ok = engine.state() and engine.state().ex == exw and engine.state().card == nil
   vim.api.nvim_feedkeys(vim.keycode("ciwslow<Esc>"), "tx", false)
@@ -650,11 +703,11 @@ lib.run(function()
   end, 10)
   vim.api.nvim_feedkeys(vim.keycode("<CR>"), "tx", false)
   vim.wait(50)
-  vim.api.nvim_feedkeys(" n", "tx", false)
+  vim.api.nvim_feedkeys("n", "tx", false)
   vim.wait(50)
   local st = engine.state()
   lib.check(
-    "end: a menu; Space r the lesson again; Space n the next lesson",
+    "end: a menu; r the lesson again; n the next lesson (plain keys)",
     menu and again_ok and st and st.session.items[1].topic.id == "search",
     info
   )

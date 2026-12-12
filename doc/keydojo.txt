@@ -58,30 +58,38 @@ The practice window is a normal buffer: use Neovim as always. Keys your
 config remaps (a jump plugin on s, a yank ring on p …) are Neovim's own
 there. With your leader key:
 
-  <Leader>h   a hint; again for the next step: a nudge, the first step
-              (its keys and what they do), the whole way. A blue ghost
-              cursor shows where the keys take you from where you are,
-              hop by hop (3w: three hops), until you move.
+  <Leader>h   a hint: the next step (its keys and what they do); again:
+              the whole way. A blue ghost cursor shows where the keys
+              take you from where you are, hop by hop (3w: three hops),
+              until you move.
+
+A new exercise is first played for you (see), then it's your turn (do).
+A clock runs: 5 seconds, longer ways more (|keydojo.engine| time_limit).
+When it runs out, or you go far past the par, the way is played and you
+try once more right away.
   <Leader>r   start the exercise again
   <Leader>n   skip (the shortest way is played for you)
   <Leader>q   stop
   <CR>        the next exercise, once one is done
 
-After an exercise the card shows your keys step by step in words (b back
+After an exercise (plain keys here: no leader) the card shows your keys
+step by step in words (b back
 a word · cw change to the next word · 'slow' typed …) above the shortest
 way and why. Then:
 
-  <Leader>p   replay yours on the text from the start, step by step:
+  <CR>        the next exercise          r   this one again
+  q           stop
+  p           replay yours on the text from the start, step by step:
               each step lit, what it does under it, a trail of where
               the cursor has been
-  <Leader>s   watch the shortest way the same way
+  s           watch the shortest way the same way
   <Left> <Right>  a step back / on, at your own pace
 
 When a session ends:
 
-  <Leader>n   the next lesson          <Leader>r   this lesson again
-  <Leader>t   pick a topic             <Leader>d   a drill
-  <CR>        close
+  n   the next lesson          r   this lesson again
+  t   pick a topic             d   a drill
+  q   close (or <CR>)
 
 <F1> <F2> <F3> <F10> do the same where the keyboard sends them (on a Mac
 they are media keys unless fn is held). These keys are not counted.
@@ -127,6 +135,8 @@ j), "find" (l l l l), "words". A key coach can call it.
       remind = false,   -- true: once a day, say what is due
       dim = 60,         -- how much the editor behind is dimmed (0: off)
       breathe = 1.6,    -- seconds a breath of the target (false: still)
+      timer = true,     -- a clock per exercise (false: none)
+      watch_first = true, -- play a new exercise before your turn
     })
 <
 ==============================================================================

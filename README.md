@@ -59,6 +59,25 @@ and spaced repetition so what you learn stays.
 - **Stats**: streak, this week against the last, keys against the shortest
   way, what is fluent, the last 12 weeks, each topic with a bar, the weakest.
 
+## How it teaches
+
+Each exercise goes **see → do → recall**:
+
+1. **See** — the first time, the shortest way is played step by step, each
+   key lit with what it does. Then the text resets: your turn.
+2. **Do** — a clock runs (5 s; longer ways get more, 0.8 s a key). Your keys
+   are counted against the par. Stuck: Space h shows the next step (a blue
+   ghost cursor hops to where it lands), again for the whole way.
+3. **If it doesn't come** — time's up or far past the par: the way is played
+   again and you try once more right away (that try isn't graded).
+4. **Recall** — the exercise comes back after 1, 2, 4, 8, 16 days; ★★★ and
+   quick (⚡) means it's in your fingers.
+
+Ten minutes a day: `:KeyDojo` (reviews, then new exercises, then two fresh
+ones), then `:KeyDojoHere` on the file you work on. Topics open in order:
+counts and words first, then find, operators and text objects, search and
+the dot, then code, marks and power edits.
+
 ## Use
 
 | Command | |
@@ -70,11 +89,15 @@ and spaced repetition so what you learn stays.
 | `:KeyDojoHere` | practise on the file you are in |
 | `:KeyDojoStats` | your progress |
 
-While practising (with your leader key): **Space h** hint (again for the next
-step), **Space r** start the exercise again, **Space n** skip,
+While practising (with your leader key): **Space h** hint (again for the
+whole way), **Space r** start the exercise again, **Space n** skip,
 **Space q** stop; **Enter** for the next one when an exercise is done, or to
 start after a lesson card. F1, F2, F3 and F10 do the same where the keyboard
 sends them (on a Mac they are brightness and media keys unless fn is held).
+After an exercise and in menus the keys are plain letters (no leader, so no
+leader menu of another plugin gets in the way): Enter next, r again, p
+replay yours, s watch the shortest, ← → step, q stop; at the end n next
+lesson, r again, t a topic, d a drill.
 These keys are not counted. The target has its own colour and a ▲ under it,
 so it never looks like the cursor; edit exercises show the text you want.
 
