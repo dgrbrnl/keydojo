@@ -320,8 +320,13 @@ lib.run(function()
   local tgt = marks[1] and marks[1][4]
   local thl = vim.api.nvim_get_hl(0, { name = "KeyDojoTarget" })
   lib.check(
-    "target: own colour (not a link) and a ▲ under it",
-    tgt and tgt.hl_group == "KeyDojoTarget" and thl.bg ~= nil and not thl.link and tgt.virt_lines ~= nil,
+    "target: in place, its own colour (not a link), the line number marked, no line added",
+    tgt
+      and tgt.hl_group == "KeyDojoTarget"
+      and thl.bg ~= nil
+      and not thl.link
+      and tgt.number_hl_group == "KeyDojoTargetNr"
+      and tgt.virt_lines == nil,
     vim.inspect({ tgt, thl })
   )
   engine.close()

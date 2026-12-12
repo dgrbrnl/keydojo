@@ -169,7 +169,19 @@ local function hl()
     vim.api.nvim_set_hl(0, name, val)
   end
   set("KeyDojoTarget", { bg = orange, fg = bg, bold = true })
-  set("KeyDojoTargetLine", { underline = true, sp = orange, bold = true })
+  -- a line: amber mixed into the background, the text still readable
+  local function mix(a, b, f)
+    local function ch(x, sh)
+      return math.floor(x / 2 ^ sh) % 256
+    end
+    local out = 0
+    for _, sh in ipairs({ 16, 8, 0 }) do
+      out = out + math.floor(ch(a, sh) * f + ch(b, sh) * (1 - f) + 0.5) * 2 ^ sh
+    end
+    return out
+  end
+  set("KeyDojoTargetLine", { bg = mix(orange, bg, 0.28) })
+  set("KeyDojoTargetNr", { fg = orange, bold = true })
   set("KeyDojoMark", { fg = orange, bold = true })
   set("KeyDojoWant", { fg = orange })
   set("KeyDojoCursorTag", color("Cursor", "bg") and { link = "Cursor" } or { link = "Visual" })
@@ -688,28 +700,25 @@ local function check()
   end
 end
 
+-- The target, in place (no line added): the character in solid amber; a
+-- whole line tinted amber; its line number amber too.
 local function mark_target()
   local t = ui.parsed.target
   local line = vim.api.nvim_buf_get_lines(ui.buf, t[1] - 1, t[1], false)[1] or ""
   if ui.ex.check == "row" or #line == 0 then
-    -- a whole line: underlined, marked at the end
     vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, 0, {
       line_hl_group = "KeyDojoTargetLine",
-      virt_text = { { "  ◀ target line", "KeyDojoMark" } },
-      virt_text_pos = "eol",
+      number_hl_group = "KeyDojoTargetNr",
+      priority = 200,
     })
-    return 0
+    return
   end
-  -- one character: its own colour, an arrow under it
   vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, t[2], {
     end_col = t[2] + 1,
     hl_group = "KeyDojoTarget",
+    number_hl_group = "KeyDojoTargetNr",
     priority = 200,
-    virt_lines = {
-      { { string.rep(" ", vim.fn.strdisplaywidth(line:sub(1, t[2]))) .. "▲ target", "KeyDojoMark" } },
-    },
   })
-  return 1
 end
 
 -- The marks of an exercise: a move's target, an edit's marked place (a
@@ -726,17 +735,16 @@ local function mark()
   if not m[2] then
     vim.api.nvim_buf_set_extmark(ui.buf, ns, m[1] - 1, 0, {
       line_hl_group = "KeyDojoTargetLine",
-      virt_text = { { "  ◀ this line", "KeyDojoMark" } },
-      virt_text_pos = "eol",
+      number_hl_group = "KeyDojoTargetNr",
+      priority = 200,
     })
     return
   end
   vim.api.nvim_buf_set_extmark(ui.buf, ns, m[1] - 1, math.min(m[2], #line), {
     end_col = math.min(m[3], #line),
     hl_group = "KeyDojoTarget",
+    number_hl_group = "KeyDojoTargetNr",
     priority = 200,
-    virt_text = { { "  ◀ here", "KeyDojoMark" } },
-    virt_text_pos = "eol",
   })
 end
 
