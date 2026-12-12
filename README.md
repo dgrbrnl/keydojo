@@ -4,6 +4,12 @@ Practise Neovim's keys the way you would learn a language: a short lesson,
 then exercises in a real buffer, your keystrokes against the shortest way,
 and spaced repetition so what you learn stays.
 
+![keydojo: a lesson card, the shortest way played first, your turn, your keys read back in words, a replay step by step, a hint whose ghost cursor hops to where the keys land, the end of the session](assets/demo.gif)
+
+<sub>A text object seen for the first time (watched, then done a longer way,
+read back and replayed), then a word move with a hint. Recorded with
+[vhs](https://github.com/charmbracelet/vhs): `vhs assets/demo/demo.tape`.</sub>
+
 - **29 topics, 138 exercises**: counts and lines, words, start and end of the
   line, find on the line, new lines and changes, operators, text objects,
   search, paragraphs and brackets, the dot, visual mode, registers and
