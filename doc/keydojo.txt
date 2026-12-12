@@ -65,6 +65,19 @@ there. With your leader key:
   <Leader>q   stop
   <CR>        the next exercise, once one is done
 
+After an exercise the card shows your keys step by step in words (b back
+a word · cw change to the next word · 'slow' typed …) above the shortest
+way and why. Then:
+
+  <Leader>p   replay yours on the text from the start, key by key
+  <Leader>s   watch the shortest way the same way
+
+When a session ends:
+
+  <Leader>n   the next lesson          <Leader>r   this lesson again
+  <Leader>t   pick a topic             <Leader>d   a drill
+  <CR>        close
+
 <F1> <F2> <F3> <F10> do the same where the keyboard sends them (on a Mac
 they are media keys unless fn is held). These keys are not counted.
 
@@ -107,6 +120,7 @@ j), "find" (l l l l), "words". A key coach can call it.
       file = nil,       -- progress file (stdpath("data")/keydojo.json)
       daily_size = 10,  -- exercises in :KeyDojo
       remind = false,   -- true: once a day, say what is due
+      dim = 60,         -- how much the editor behind is dimmed (0: off)
     })
 <
 ==============================================================================

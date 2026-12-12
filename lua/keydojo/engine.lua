@@ -180,6 +180,7 @@ local function hl()
   set("KeyDojoMeh", { link = "DiagnosticWarn" })
   set("KeyDojoBad", { link = "DiagnosticError" })
   set("KeyDojoHint", { link = "DiagnosticInfo" })
+  set("KeyDojoBackdrop", { bg = 0x000000 })
 end
 
 -- how the leader key reads: "Space h", "\h", ",h"
@@ -470,22 +471,66 @@ local function finish_session()
   practice_rows(list)
   local eff = keys > 0 and math.floor(par / keys * 100 + 0.5) or 0
   local streak = store.streak()
+  local nxt = M.next_topic()
+  ui.next_topic = nxt
   titles("keydojo · session done", "results", ("Enter close · %s stop"):format(lead("q")))
+  local function act(k, what)
+    return { { k, "KeyDojoKey" }, { "  " .. what, "KeyDojoDim" } }
+  end
   set_card({
     spread({ { "Session done", "KeyDojoGoal" } }, dots()),
     {
       { ("%d exercises · "):format(n) },
       { ("%d perfect"):format(perfect), "KeyDojoGood" },
       { (" · your keys at %d%% of the shortest"):format(eff) },
+      { ("    streak %d day%s"):format(streak, streak == 1 and "" or "s"), "KeyDojoGood" },
     },
-    {
-      { ("streak %d day%s"):format(streak, streak == 1 and "" or "s"), "KeyDojoGood" },
-      { "    :KeyDojoStats your progress · :KeyDojoDrill more practice", "KeyDojoDim" },
-    },
+    {},
+    { { "What next?", "KeyDojoGoal" } },
+    act(lead("n") .. "    ", "next lesson: " .. (nxt and nxt.title or "a drill")),
+    act(lead("r") .. "    ", "this lesson again"),
+    act(lead("t") .. "    ", "pick a topic"),
+    act(lead("d") .. "    ", "a drill: what you know least, and fresh ones"),
+    act("Enter      ", "close  ·  :KeyDojoStats for your progress"),
   })
   if s.on_done then
     s.on_done(s.results)
   end
+end
+
+-- After a session: the lesson after the last one practised (or the one
+-- you are on, after a day's mix).
+function M.next_topic()
+  local lessons = require("keydojo.lessons")
+  local last
+  for _, it in ipairs(ui.session.items) do
+    if not it.make and it.topic then
+      last = it.topic
+    end
+  end
+  local i = last and topic_number(last) or 0
+  if ui.session.kind == "topic" and lessons[i + 1] then
+    return lessons[i + 1]
+  end
+  local cur = require("keydojo.session").current()
+  if cur == last and lessons[i + 1] then
+    return lessons[i + 1]
+  end
+  return cur or lessons[i + 1]
+end
+
+local function repeat_session()
+  local items = {}
+  for _, it in ipairs(ui.session.items) do
+    items[#items + 1] = {
+      topic = it.topic,
+      ex = not it.make and it.ex or nil,
+      make = it.make,
+      review = it.review,
+      nocard = true,
+    }
+  end
+  M.run({ items = items, kind = ui.session.kind })
 end
 
 local function next_item()
@@ -501,9 +546,34 @@ end
 function M.limit(par)
   return par + math.max(8, par * 2)
 end
-M.demo_ms = 600 -- between the keys of the shortest way, shown
+M.demo_ms = 600 -- between the keys of a way being shown
+M.dim = 60 -- how much the editor behind is dimmed (0: not at all)
 
 local demo -- (forward)
+
+-- keys explained, step by step: ciw change inside word · 'slow' typed …
+local function steps_row(label, keys, limit)
+  local segs = { { label, "KeyDojoDim" } }
+  for i, st in ipairs(require("keydojo.explain").steps(keys)) do
+    if i > (limit or 6) then
+      segs[#segs + 1] = { "  …", "KeyDojoDim" }
+      break
+    end
+    if i > 1 then
+      segs[#segs + 1] = { "  ·  ", "KeyDojoDim" }
+    end
+    if st[2]:match("^typed '") then
+      segs[#segs + 1] = { st[2]:sub(7), "KeyDojoKey" }
+      segs[#segs + 1] = { " typed", "KeyDojoDim" }
+    else
+      segs[#segs + 1] = { st[1], "KeyDojoKey" }
+      if st[2] ~= "" then
+        segs[#segs + 1] = { " " .. st[2], "KeyDojoDim" }
+      end
+    end
+  end
+  return segs
+end
 
 local function result_card(reason, grade, played)
   local ex, par = ui.ex, M.par(ui.ex)
@@ -525,39 +595,49 @@ local function result_card(reason, grade, played)
     head[#head + 1] = { ui.hint_level == 3 and "  (answer shown)" or "  (with a hint)", "KeyDojoDim" }
   end
   local rows = { spread(head, dots()) }
-  if reason ~= "skip" then
-    rows[#rows + 1] = { { "you       ", "KeyDojoDim" }, { typed(), "KeyDojoKey" } }
+  -- how you did it, then the shortest way, each step in words
+  if reason ~= "skip" and #ui.typed > 0 then
+    rows[#rows + 1] = steps_row("you       ", table.concat(ui.typed))
   end
   if played then
-    -- the shortest way being played: the keys so far lit
-    local t = M.tokens(ex.solution)
+    -- a way being played: the keys so far lit
+    local t = M.tokens(ui.demo_keys)
+    local yours = ui.demo_who == "yours"
     rows[#rows + 1] = {
-      { "watch     ", "KeyDojoDim" },
+      { yours and "replay    " or "watch     ", "KeyDojoDim" },
       { table.concat(vim.list_slice(t, 1, played)), "KeyDojoKey" },
       { table.concat(vim.list_slice(t, played + 1)), "KeyDojoDim" },
       {
-        played < #t and "   ▶ playing" or "   ✓ that's the shortest way",
+        played < #t and "   ▶ playing"
+          or yours and "   ✓ that's how you did it"
+          or "   ✓ that's the shortest way",
         played < #t and "KeyDojoHint" or "KeyDojoGood",
       },
     }
-  else
-    rows[#rows + 1] = { { "shortest  ", "KeyDojoDim" }, { ex.solution, "KeyDojoKey" } }
   end
+  rows[#rows + 1] = steps_row("shortest  ", ex.solution)
   if ex.also then -- (other ways just as short)
     rows[#rows + 1] = { { "also      ", "KeyDojoDim" }, { table.concat(ex.also, "   "), "KeyDojoKey" } }
   end
-  rows[#rows + 1] = { { ex.why } }
-  if reason then
-    rows[#rows + 1] = {
-      { ("%s ▸ try it yourself"):format(lead("r")), "KeyDojoKey" },
-      { "    Enter next", "KeyDojoDim" },
-    }
-  else
-    rows[#rows + 1] = {
-      { "Enter ▸ next", "KeyDojoKey" },
-      { ("    %s try again"):format(lead("r")), "KeyDojoDim" },
-    }
+  rows[#rows + 1] = { { "why       ", "KeyDojoDim" }, { ex.why } }
+  rows[#rows + 1] = {}
+  local acts = {}
+  local function act(k, what, main)
+    acts[#acts + 1] = { k, main and "KeyDojoKey" or "KeyDojoHint" }
+    acts[#acts + 1] = { " " .. what .. "    ", "KeyDojoDim" }
   end
+  if reason then
+    act(lead("r"), "try it yourself", true)
+    act("Enter", "next")
+  else
+    act("Enter", "next", true)
+    act(lead("r"), "again")
+  end
+  if #ui.typed > 0 and reason ~= "skip" then
+    act(lead("p"), "replay yours")
+  end
+  act(lead("s"), "watch the shortest")
+  rows[#rows + 1] = acts
   set_card(rows)
 end
 
@@ -663,10 +743,11 @@ end
 -- Play the shortest way: the exercise from the start, then its keys one at
 -- a time (each step runs the keys so far on the fresh text: a key that only
 -- starts a command shows nothing until the command is whole).
-demo = function()
+demo = function(keys, who)
   local ex, mine = ui.ex, {}
   ui.demo = mine
-  local t = M.tokens(ex.solution)
+  ui.demo_keys, ui.demo_who = keys or ex.solution, who or "shortest"
+  local t = M.tokens(ui.demo_keys)
   local function step(i)
     if not ui or ui.demo ~= mine or not vim.api.nvim_buf_is_valid(ui.buf) then
       return
@@ -691,6 +772,11 @@ demo = function()
     end
   end
   step(0)
+end
+M.watch = function(who) -- (Space p / Space s after an exercise)
+  if ui and ui.done and ui.ex and not ui.card then
+    demo(who == "yours" and table.concat(ui.typed) or nil, who)
+  end
 end
 
 start_item = function()
@@ -772,7 +858,7 @@ function M.close()
     return
   end
   vim.on_key(nil, keys_ns)
-  for _, w in ipairs({ ui.win, ui.info_win }) do
+  for _, w in ipairs({ ui.win, ui.info_win, ui.backdrop }) do
     if w and vim.api.nvim_win_is_valid(w) then
       vim.api.nvim_win_close(w, true)
     end
@@ -787,6 +873,25 @@ function M.run(session)
   session.results = session.results or {}
   session.grades = session.grades or {}
   ui = { session = session, i = 1, typed = {}, keys = 0, hint_level = 0 }
+  -- the editor behind, dimmed: less to look at
+  if M.dim and M.dim > 0 then
+    local bbuf = vim.api.nvim_create_buf(false, true)
+    vim.bo[bbuf].bufhidden = "wipe"
+    ui.backdrop = vim.api.nvim_open_win(bbuf, false, {
+      relative = "editor",
+      row = 0,
+      col = 0,
+      width = vim.o.columns,
+      height = vim.o.lines,
+      style = "minimal",
+      focusable = false,
+      zindex = 140,
+      border = "none", -- (not the config's 'winborder')
+      noautocmd = true,
+    })
+    vim.wo[ui.backdrop].winhighlight = "Normal:KeyDojoBackdrop,EndOfBuffer:KeyDojoBackdrop"
+    vim.wo[ui.backdrop].winblend = 100 - M.dim
+  end
   ui.info_buf = vim.api.nvim_create_buf(false, true)
   vim.bo[ui.info_buf].bufhidden = "wipe"
   vim.bo[ui.info_buf].filetype = "keydojo_info"
@@ -795,6 +900,10 @@ function M.run(session)
     vim.api.nvim_open_win(ui.info_buf, false, vim.tbl_extend("force", base, { style = "minimal", focusable = false }))
   vim.wo[ui.info_win].wrap = true
   vim.wo[ui.info_win].linebreak = true
+  -- a wrapped line goes on under its text, past the labels (you, shortest …)
+  vim.wo[ui.info_win].showbreak = "NONE"
+  vim.wo[ui.info_win].breakindent = true
+  vim.wo[ui.info_win].breakindentopt = "shift:11"
   vim.wo[ui.info_win].winhighlight = "NormalFloat:NormalFloat"
   ui.buf = vim.api.nvim_create_buf(false, true)
   local bo = vim.bo[ui.buf]
@@ -846,6 +955,9 @@ function M.run(session)
     end
   end
   local function again()
+    if ui and ui.card == "end" then
+      return repeat_session()
+    end
     if ui and ui.ex and ui.card ~= "end" then
       ui.card = nil
       if ui.session.grades[ui.i] and not ui.done then
@@ -855,11 +967,42 @@ function M.run(session)
     end
   end
   local function skip()
+    if ui and ui.card == "end" then
+      local t = ui.next_topic
+      if t then
+        return M.run({ items = require("keydojo.session").topic(t), kind = "topic" })
+      end
+      return require("keydojo").drill()
+    end
     if ui and ui.ex and not ui.done and not ui.card then
       complete("skip")
     end
   end
-  for k, fn in pairs({ h = hint, r = again, n = skip, q = M.close }) do
+  local function topics()
+    if ui and ui.card == "end" then
+      M.close()
+      require("keydojo").topic()
+    end
+  end
+  local function drill()
+    if ui and ui.card == "end" then
+      require("keydojo").drill()
+    end
+  end
+  for k, fn in pairs({
+    h = hint,
+    r = again,
+    n = skip,
+    q = M.close,
+    t = topics,
+    d = drill,
+    p = function()
+      M.watch("yours")
+    end,
+    s = function()
+      M.watch("shortest")
+    end,
+  }) do
     map("<Leader>" .. k, function()
       if ui then
         ui.uncount = 2
@@ -936,7 +1079,18 @@ function M.run(session)
   })
   vim.api.nvim_create_autocmd("VimResized", {
     buffer = buf,
-    callback = layout,
+    callback = function()
+      layout()
+      if ui and ui.backdrop and vim.api.nvim_win_is_valid(ui.backdrop) then
+        vim.api.nvim_win_set_config(ui.backdrop, {
+          relative = "editor",
+          row = 0,
+          col = 0,
+          width = vim.o.columns,
+          height = vim.o.lines,
+        })
+      end
+    end,
   })
   local mine = ui
   vim.api.nvim_create_autocmd("BufWipeout", {

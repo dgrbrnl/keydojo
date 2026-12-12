@@ -10,6 +10,9 @@ function M.setup(opts)
   end
   local s = require("keydojo.session")
   s.daily_size = opts.daily_size or s.daily_size
+  if opts.dim ~= nil then -- (0-100: how much the editor behind is dimmed)
+    require("keydojo.engine").dim = opts.dim == false and 0 or opts.dim
+  end
   if opts.remind then
     -- once a day, a few seconds after start: what is due, if you haven't
     -- practised yet today
@@ -54,7 +57,7 @@ end
 function M.topic(id)
   local session = require("keydojo.session")
   local function run(t)
-    require("keydojo.engine").run({ items = session.topic(t) })
+    require("keydojo.engine").run({ items = session.topic(t), kind = "topic" })
   end
   if id and id ~= "" then
     for _, t in ipairs(session.topics()) do

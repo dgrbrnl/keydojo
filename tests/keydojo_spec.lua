@@ -518,6 +518,89 @@ lib.run(function()
     #daily
   )
 
+  -- your keys in words
+  local explain = require("keydojo.explain")
+  local function said(keys)
+    return table.concat(
+      vim.tbl_map(function(st)
+        return st[1] .. "=" .. st[2]
+      end, explain.steps(keys)),
+      " | "
+    )
+  end
+  lib.check(
+    "explain: operators, objects, typing, repeats, visual, macros",
+    said("ciwslow<Esc>") == "ciw=change inside word | slow=typed 'slow' | <Esc>=back to normal mode"
+      and said("jjjj") == "jjjj=down, 4 times"
+      and said("viwU") == "v=select characters | iw=select inside word | U=uppercase the selection"
+      and said("3@a"):find("play macro a", 1, true)
+      and said("dt,") == "dt,=delete up to the next ','",
+    said("ciwslow<Esc>") .. "\n" .. said("viwU")
+  )
+
+  -- after an exercise: yours explained, replayed (Space p), the editor dimmed
+  vim.g.mapleader = " "
+  local tw, exw = session.find("objects.ciw")
+  store.load().intro[tw.id] = true
+  engine.demo_ms = 10
+  ui = engine.run({ items = { { topic = tw, ex = exw } } })
+  vim.wait(20)
+  local bd = ui.backdrop and vim.api.nvim_win_is_valid(ui.backdrop) and vim.wo[ui.backdrop].winblend
+  vim.api.nvim_feedkeys(vim.keycode("bcwslow<Esc>"), "tx", false)
+  vim.wait(500, function()
+    return ui.done
+  end, 10)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  local explained = info:find("b back a word", 1, true) and info:find("cw change to the next word", 1, true)
+  vim.api.nvim_feedkeys(" p", "tx", false)
+  vim.wait(400, function()
+    return not ui.demo
+  end, 10)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  lib.check(
+    "result: your keys in words; Space p replays them; the editor dimmed",
+    explained
+      and info:find("that's how you did it", 1, true)
+      and vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false)[1] == "the slow brown"
+      and bd == 100 - engine.dim,
+    info
+  )
+  engine.close()
+
+  -- the end of a session: this lesson again, the next one
+  ui = engine.run({ items = { { topic = tw, ex = exw } }, kind = "topic" })
+  vim.wait(20)
+  vim.api.nvim_feedkeys(vim.keycode("ciwslow<Esc>"), "tx", false)
+  vim.wait(500, function()
+    return ui.done
+  end, 10)
+  vim.api.nvim_feedkeys(vim.keycode("<CR>"), "tx", false)
+  vim.wait(50)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  local menu = ui.card == "end"
+    and info:find("next lesson: Search", 1, true)
+    and info:find("this lesson again", 1, true)
+  vim.api.nvim_feedkeys(" r", "tx", false)
+  vim.wait(50)
+  local again_ok = engine.state() and engine.state().ex == exw and engine.state().card == nil
+  vim.api.nvim_feedkeys(vim.keycode("ciwslow<Esc>"), "tx", false)
+  vim.wait(500, function()
+    return engine.state().done
+  end, 10)
+  vim.api.nvim_feedkeys(vim.keycode("<CR>"), "tx", false)
+  vim.wait(50)
+  vim.api.nvim_feedkeys(" n", "tx", false)
+  vim.wait(50)
+  local st = engine.state()
+  lib.check(
+    "end: a menu; Space r the lesson again; Space n the next lesson",
+    menu and again_ok and st and st.session.items[1].topic.id == "search",
+    info
+  )
+  engine.close()
+  engine.demo_ms = 600
+  vim.g.mapleader = nil
+
   -- the daily reminder: once, only before practising today
   vim.fn.delete(vim.g.keydojo_file)
   store.reset_cache()

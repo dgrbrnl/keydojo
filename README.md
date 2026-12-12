@@ -36,6 +36,12 @@ and spaced repetition so what you learn stays.
   way is played on the text from the start, one key at a time; the same when
   you skip. Then Space r to do it yourself. Move exercises can't be typed
   into: a change is put back and the card says why.
+- **How you did it**: after each exercise your keys are read back in words
+  (`b` back a word · `cw` change to the next word · `'slow'` typed …) above
+  the shortest way, explained the same way; Space p replays yours on the
+  text from the start, Space s the shortest. The editor behind is dimmed.
+- **What next** when a session ends: the next lesson, this one again, a
+  topic, a drill.
 - **Hints in three steps**: a nudge, the first keys, the answer (★★☆ at best
   after a hint, ★☆☆ after the answer).
 - **Your own keys out of the way**: in the practice window, keys your config
@@ -74,7 +80,7 @@ so it never looks like the cursor; edit exercises show the text you want.
   "dgrbrnl/keydojo",
   cmd = { "KeyDojo", "KeyDojoTopic", "KeyDojoReview", "KeyDojoDrill", "KeyDojoHere", "KeyDojoStats" },
   keys = { { "<Leader>zk", "<Cmd>KeyDojo<CR>", desc = "Practise vim keys" } },
-  opts = {}, -- file = progress file, daily_size = 10, remind = false
+  opts = {}, -- file = progress file, daily_size = 10, remind = false, dim = 60
 }
 ```
 
