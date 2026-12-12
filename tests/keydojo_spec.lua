@@ -176,6 +176,55 @@ lib.run(function()
   )
   engine.close()
 
+  -- too many keys: stopped, counted as missed, the shortest way played
+  engine.demo_ms = 10
+  ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
+  vim.wait(20)
+  vim.api.nvim_feedkeys(string.rep("l", engine.limit(2)), "tx", false)
+  vim.wait(400, function()
+    return ui.done and not ui.demo
+  end, 10)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  lib.check(
+    "past the limit: stopped, missed, the shortest way played to the target",
+    ui.done
+      and ui.session.results[1].grade == "missed"
+      and vim.deep_equal(vim.api.nvim_win_get_cursor(ui.win), { 1, 16 })
+      and info:find("watch     3w", 1, true)
+      and info:find("shortest way", 1, true) ~= nil,
+    info
+  )
+  local edit_t, edit_ex = session.find("objects.ciw")
+  engine.close()
+  ui = engine.run({ items = { { topic = edit_t, ex = edit_ex } } })
+  vim.wait(20)
+  vim.api.nvim_feedkeys(vim.keycode("<F3>"), "tx", false)
+  vim.wait(400, function()
+    return not ui.demo
+  end, 10)
+  lib.check(
+    "skipped edit: played on the text from the start",
+    vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false)[1] == "the slow brown" and vim.api.nvim_get_mode().mode == "n",
+    vim.inspect(vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false))
+  )
+  engine.close()
+  engine.demo_ms = 600
+
+  -- a move exercise can't be typed into
+  ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
+  vim.wait(20)
+  vim.api.nvim_feedkeys("ixyz", "tx", false)
+  vim.wait(100)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  lib.check(
+    "move: no typing, and the card says why",
+    vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false)[1] == "the quick brown fox jumps"
+      and vim.api.nvim_get_mode().mode == "n"
+      and info:find("no typing or changes here", 1, true) ~= nil,
+    vim.inspect({ info, vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false), vim.api.nvim_get_mode().mode })
+  )
+  engine.close()
+
   -- skip (F3) and hint (F1)
   ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
   vim.wait(20)

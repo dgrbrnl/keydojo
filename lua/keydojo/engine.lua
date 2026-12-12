@@ -354,9 +354,15 @@ local function show_task()
     keys[#keys + 1] = { "    " .. typed(), "KeyDojoKey" }
   end
   if over then
-    keys[#keys + 1] = { ("    over par — %s to try the short way"):format(lead("r")), "KeyDojoMeh" }
+    keys[#keys + 1] = {
+      ("    over par — %s to start again (stops at %d)"):format(lead("r"), M.limit(par)),
+      "KeyDojoMeh",
+    }
   end
   rows[#rows + 1] = keys
+  if ui.note then
+    rows[#rows + 1] = { { ui.note, "KeyDojoMeh" } }
+  end
   if ui.hint_level > 0 then
     local label, text = hint_text(ex, ui.hint_level)
     rows[#rows + 1] = {
@@ -457,43 +463,92 @@ local function next_item()
   start_item()
 end
 
-local function complete(skipped)
+-- Too far over the par: the exercise stops and the shortest way is shown
+-- instead (from par 3: at 11 keys).
+function M.limit(par)
+  return par + math.max(8, par * 2)
+end
+M.demo_ms = 600 -- between the keys of the shortest way, shown
+
+local demo -- (forward)
+
+local function result_card(reason, grade, played)
+  local ex, par = ui.ex, M.par(ui.ex)
+  local text = ({
+    skip = "  skipped",
+    over = ("  stopped at %d keys · par %d"):format(ui.keys, par),
+  })[reason] or ("  %d keys · par %d"):format(ui.keys, par)
+  local head = {
+    { M.stars[grade], grade == "perfect" and "KeyDojoGood" or grade == "missed" and "KeyDojoBad" or "KeyDojoMeh" },
+    { text },
+  }
+  if not reason and ui.hint_level > 0 then
+    head[#head + 1] = { ui.hint_level == 3 and "  (answer shown)" or "  (with a hint)", "KeyDojoDim" }
+  end
+  local rows = { spread(head, dots()) }
+  if reason ~= "skip" then
+    rows[#rows + 1] = { { "you       ", "KeyDojoDim" }, { typed(), "KeyDojoKey" } }
+  end
+  if played then
+    -- the shortest way being played: the keys so far lit
+    local t = M.tokens(ex.solution)
+    rows[#rows + 1] = {
+      { "watch     ", "KeyDojoDim" },
+      { table.concat(vim.list_slice(t, 1, played)), "KeyDojoKey" },
+      { table.concat(vim.list_slice(t, played + 1)), "KeyDojoDim" },
+      {
+        played < #t and "   ▶ playing" or "   ✓ that's the shortest way",
+        played < #t and "KeyDojoHint" or "KeyDojoGood",
+      },
+    }
+  else
+    rows[#rows + 1] = { { "shortest  ", "KeyDojoDim" }, { ex.solution, "KeyDojoKey" } }
+  end
+  rows[#rows + 1] = { { ex.why } }
+  if reason then
+    rows[#rows + 1] = {
+      { ("%s ▸ try it yourself"):format(lead("r")), "KeyDojoKey" },
+      { "    Enter next", "KeyDojoDim" },
+    }
+  else
+    rows[#rows + 1] = {
+      { "Enter ▸ next", "KeyDojoKey" },
+      { ("    %s try again"):format(lead("r")), "KeyDojoDim" },
+    }
+  end
+  set_card(rows)
+end
+
+-- reason: nil (reached), "skip", "over" (too many keys). Skipped or
+-- stopped: it counts as missed (back to box 1) and the shortest way is
+-- played on the text from the start.
+local function complete(reason)
   if ui.done then
     return
   end
   ui.done = true
   local ex, par = ui.ex, M.par(ui.ex)
-  local grade = skipped and "missed" or M.grade(ui.keys, par, ui.hint_level)
-  store.record(ex.id, grade, not skipped and ui.keys or nil, par)
-  table.insert(ui.session.results, { id = ex.id, grade = grade, keys = not skipped and ui.keys or nil, par = par })
+  local grade = reason and "missed" or M.grade(ui.keys, par, ui.hint_level)
+  local keys = not reason and ui.keys or nil
+  store.record(ex.id, grade, keys, par)
+  table.insert(ui.session.results, { id = ex.id, grade = grade, keys = keys, par = par })
   ui.session.grades[ui.i] = grade
+  ui.grade, ui.reason = grade, reason
+  if vim.api.nvim_get_mode().mode ~= "n" then
+    vim.cmd.stopinsert()
+    vim.api.nvim_feedkeys(vim.keycode("<C-\\><C-n>"), "n", false)
+  end
   vim.bo[ui.buf].modifiable = false
-  local head = {
-    {
-      M.stars[grade],
-      grade == "perfect" and "KeyDojoGood" or grade == "missed" and "KeyDojoBad" or "KeyDojoMeh",
-    },
-    { skipped and "  skipped" or ("  %d keys · par %d"):format(ui.keys, par) },
-  }
-  if not skipped and ui.hint_level > 0 then
-    head[#head + 1] = { ui.hint_level == 3 and "  (answer shown)" or "  (with a hint)", "KeyDojoDim" }
-  end
-  local rows = { spread(head, dots()) }
-  if not skipped then
-    rows[#rows + 1] = { { "you       ", "KeyDojoDim" }, { table.concat(ui.typed), "KeyDojoKey" } }
-  end
-  rows[#rows + 1] = { { "shortest  ", "KeyDojoDim" }, { ex.solution, "KeyDojoKey" } }
-  rows[#rows + 1] = { { ex.why } }
-  rows[#rows + 1] = {
-    { "Enter ▸ next", "KeyDojoKey" },
-    { ("    %s try again"):format(lead("r")), "KeyDojoDim" },
-  }
   titles(
     "keydojo · " .. ui.session.items[ui.i].topic.title,
     ex.lang or "text",
     ("Enter next · %s again · %s stop"):format(lead("r"), lead("q"))
   )
-  set_card(rows)
+  if reason then
+    demo()
+  else
+    result_card(nil, grade)
+  end
 end
 
 local function check()
@@ -505,7 +560,7 @@ local function check()
   end
   if M.reached(ui.ex, ui.parsed, ui.buf, ui.win) then
     vim.schedule(function()
-      complete(false)
+      complete()
     end)
   end
 end
@@ -534,6 +589,41 @@ local function mark_target()
   return 1
 end
 
+-- Play the shortest way: the exercise from the start, then its keys one at
+-- a time (each step runs the keys so far on the fresh text: a key that only
+-- starts a command shows nothing until the command is whole).
+demo = function()
+  local ex, mine = ui.ex, {}
+  ui.demo = mine
+  local t = M.tokens(ex.solution)
+  local function step(i)
+    if not ui or ui.demo ~= mine or not vim.api.nvim_buf_is_valid(ui.buf) then
+      return
+    end
+    vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
+    M.load(ex, ui.parsed, ui.buf, ui.win)
+    if ex.kind == "move" and ui.parsed.target then
+      mark_target()
+    end
+    if i > 0 then
+      vim.fn.setreg("a", "")
+      vim.api.nvim_win_call(ui.win, function()
+        pcall(vim.cmd, "silent! normal! " .. vim.keycode(table.concat(vim.list_slice(t, 1, i))))
+      end)
+    end
+    vim.bo[ui.buf].modifiable = false
+    result_card(ui.reason, ui.grade, i)
+    if i < #t then
+      vim.defer_fn(function()
+        step(i + 1)
+      end, i == 0 and M.demo_ms * 1.5 or M.demo_ms)
+    else
+      ui.demo = nil
+    end
+  end
+  step(0)
+end
+
 start_item = function()
   local item = ui.session.items[ui.i]
   local d = store.load()
@@ -554,6 +644,7 @@ start_item = function()
   ui.counting = false
   vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
   vim.wo[ui.win].number, vim.wo[ui.win].relativenumber, vim.wo[ui.win].cursorline = true, true, true
+  ui.demo, ui.note = nil, nil
   M.load(ui.ex, ui.parsed, ui.buf, ui.win)
   local extra = ui.ex.kind == "move" and ui.parsed.target and mark_target() or 0
   ui.prac_h = vim.api.nvim_buf_line_count(ui.buf) + extra
@@ -589,6 +680,9 @@ local function on_key(_, typed_key)
     if ui and not ui.done and not ui.card then
       show_task()
       check()
+      if ui and not ui.done and ui.keys >= M.limit(M.par(ui.ex)) then
+        complete("over")
+      end
     end
   end)
 end
@@ -682,7 +776,7 @@ function M.run(session)
   end
   local function skip()
     if ui and ui.ex and not ui.done and not ui.card then
-      complete(true)
+      complete("skip")
     end
   end
   for k, fn in pairs({ h = hint, r = again, n = skip, q = M.close }) do
@@ -717,6 +811,47 @@ function M.run(session)
     buffer = buf,
     callback = function()
       vim.schedule(check)
+    end,
+  })
+  -- a move exercise is not typed into: insert mode is left at once, and a
+  -- change (x, dd …) is put back; the card says why
+  local function moving()
+    return ui and ui.ex and not ui.card and not ui.done and ui.ex.kind == "move"
+  end
+  local function say()
+    ui.note = "no typing or changes here: this one is about moving the cursor"
+    show_task()
+  end
+  vim.api.nvim_create_autocmd("InsertEnter", {
+    buffer = buf,
+    callback = function()
+      if moving() then
+        vim.schedule(function()
+          vim.cmd.stopinsert()
+        end)
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave" }, {
+    buffer = buf,
+    callback = function()
+      if moving() and not vim.deep_equal(vim.api.nvim_buf_get_lines(buf, 0, -1, false), ui.parsed.lines) then
+        vim.schedule(function()
+          if not moving() then
+            return
+          end
+          local pos = vim.api.nvim_win_get_cursor(ui.win)
+          local ul = vim.bo[buf].undolevels
+          vim.bo[buf].undolevels = -1
+          vim.api.nvim_buf_set_lines(buf, 0, -1, false, ui.parsed.lines)
+          vim.bo[buf].undolevels = ul
+          vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+          mark_target()
+          local row = math.min(pos[1], #ui.parsed.lines)
+          vim.api.nvim_win_set_cursor(ui.win, { row, math.min(pos[2], math.max(0, #ui.parsed.lines[row] - 1)) })
+          say()
+        end)
+      end
     end,
   })
   vim.api.nvim_create_autocmd("VimResized", {

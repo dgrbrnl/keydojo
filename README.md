@@ -20,6 +20,11 @@ and spaced repetition so what you learn stays.
   (the shortest way); after each exercise you see the shortest way and why.
   ★★★ at par, ★★☆ close to it, ★☆☆ done. The card shows the keys you type
   as you type them and says when you are over the par.
+- **Too far off, it shows you**: well past the par (par 3: at 11 keys) the
+  exercise stops, counts as missed (it comes back tomorrow) and the shortest
+  way is played on the text from the start, one key at a time; the same when
+  you skip. Then Space r to do it yourself. Move exercises can't be typed
+  into: a change is put back and the card says why.
 - **Hints in three steps**: a nudge, the first keys, the answer (★★☆ at best
   after a hint, ★☆☆ after the answer).
 - **Your own keys out of the way**: in the practice window, keys your config
