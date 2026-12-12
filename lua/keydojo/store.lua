@@ -34,6 +34,7 @@ function M.load()
   data.exercises = data.exercises or vim.empty_dict()
   data.days = data.days or vim.empty_dict()
   data.intro = data.intro or vim.empty_dict()
+  data.flags = data.flags or vim.empty_dict()
   cache = { path = path(), data = data }
   return data
 end
@@ -55,9 +56,16 @@ function M.get(id)
 end
 
 -- Record one attempt. grade: "perfect" | "good" | "done" | "missed".
-function M.record(id, grade, keys, par)
+-- An exercise made on the spot (id "gen:…") counts in the days, not in the
+-- boxes: it won't come again. ms: how long it took (first key to done).
+function M.fluent_ms(par)
+  return 1200 + 450 * par
+end
+
+function M.record(id, grade, keys, par, ms)
   local d = M.load()
-  local e = d.exercises[id] or { box = 0, attempts = 0 }
+  local gen = id:match("^gen:") ~= nil
+  local e = (not gen and d.exercises[id]) or { box = 0, attempts = 0 }
   e.attempts = e.attempts + 1
   if grade == "perfect" then
     e.box = math.min(5, e.box + 2)
@@ -74,10 +82,17 @@ function M.record(id, grade, keys, par)
   if keys and grade ~= "missed" then
     e.best = math.min(e.best or math.huge, keys)
   end
-  d.exercises[id] = e
+  if ms and grade == "perfect" then
+    e.best_ms = math.floor(math.min(e.best_ms or math.huge, ms))
+    e.fluent = e.fluent or e.best_ms <= M.fluent_ms(par)
+  end
+  if not gen then
+    d.exercises[id] = e
+  end
   local day = d.days[M.today()] or { n = 0, perfect = 0, keys = 0, par = 0 }
   day.n = day.n + 1
   day.perfect = day.perfect + (grade == "perfect" and 1 or 0)
+  day.fresh = (day.fresh or 0) + (gen and 1 or 0)
   if keys and grade ~= "missed" then
     day.keys, day.par = day.keys + keys, day.par + par
   end
@@ -107,10 +122,11 @@ function M.streak()
   return n
 end
 
--- Totals over the last n days: exercises, perfect, keys, par.
-function M.window(n)
+-- Totals over the last n days (from `from` days ago): exercises, perfect,
+-- keys, par.
+function M.window(n, from)
   local t = { n = 0, perfect = 0, keys = 0, par = 0, days = 0 }
-  for i = 0, n - 1 do
+  for i = from or 0, (from or 0) + n - 1 do
     local d = M.load().days[M.today(-i)]
     if d then
       t.n, t.perfect, t.keys, t.par, t.days =

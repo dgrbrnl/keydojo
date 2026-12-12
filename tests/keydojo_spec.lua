@@ -35,7 +35,7 @@ lib.run(function()
     end
   end
   lib.check(("%d topics, %d exercises, all well formed"):format(#lessons, n_ex), #bad == 0, vim.inspect(bad))
-  lib.check("19 topics, 95+ exercises", #lessons == 19 and n_ex >= 95, n_ex)
+  lib.check("21 topics, 105+ exercises", #lessons == 21 and n_ex >= 105, n_ex)
   local code_n, langs_ok = 0, true
   for _, t in ipairs(lessons) do
     if t.id:match("^code_") then
@@ -97,6 +97,30 @@ lib.run(function()
     end
   end
   lib.check("every solution: perfect at exactly par keys", #failed == 0, vim.inspect(failed))
+
+  -- the other ways shown as just as short: as short, and they work
+  local bad_also = {}
+  for _, t in ipairs(lessons) do
+    for _, ex in ipairs(t.exercises) do
+      for _, alt in ipairs(ex.also or {}) do
+        local ui = engine.run({ items = { { topic = t, ex = ex } } })
+        vim.wait(20)
+        vim.api.nvim_feedkeys(vim.keycode(alt), "tx", false)
+        vim.wait(500, function()
+          return ui.done
+        end, 10)
+        local r = ui.session.results[1]
+        if not (r and r.grade == "perfect" and engine.keycount(alt) == engine.par(ex)) then
+          bad_also[#bad_also + 1] = ex.id .. " " .. alt
+        end
+        if vim.api.nvim_get_mode().mode ~= "n" then
+          vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "tx", false)
+        end
+        engine.close()
+      end
+    end
+  end
+  lib.check("other short ways: as short, and they work", #bad_also == 0, vim.inspect(bad_also))
 
   -- a slower way still counts, with fewer stars
   local t1, ex1 = session.find("words.forward")
@@ -385,12 +409,133 @@ lib.run(function()
   local drill = session.drill("code")
   local all_code = #drill == 10
   for _, it in ipairs(drill) do
-    all_code = all_code and it.topic.id:match("^code_") ~= nil
+    all_code = all_code and (it.topic.id:match("^code_") ~= nil or it.topic.id == "fresh")
   end
   lib.check("code drill: 10 from the code topics", all_code, #drill)
   drill = session.drill()
   lib.check("drill: from the topics reached", #drill > 0 and not drill[1].topic.id:match("^code_"), #drill)
   lib.check(":KeyDojoDrill", vim.fn.exists(":KeyDojoDrill") == 2)
+
+  -- the solver: the natural short ways, and they get there
+  local solver, gen = require("keydojo.solver"), require("keydojo.gen")
+  local java = gen.snippets[5].lines
+  local ok_solver, notes = true, {}
+  for _, c in ipairs({
+    { { 1, 0 }, { 11, 11 } },
+    { { 4, 2 }, { 6, 6 } },
+    { { 13, 0 }, { 2, 2 } },
+    { { 1, 0 }, { 1, 17 } },
+  }) do
+    local keys = solver.solve(java, c[1], { c[2] })
+    local _, pos = gen.play(java, c[1], keys or "")
+    ok_solver = ok_solver and keys ~= nil and pos[1] == c[2][1] and pos[2] == c[2][2] and engine.keycount(keys) <= 5
+    notes[#notes + 1] = (keys or "nil") .. " " .. solver.explain(keys or "")
+  end
+  lib.check("solver: short ways that reach the target", ok_solver, vim.inspect(notes))
+  lib.check("solver: explains a way", solver.explain("4jf(") == "4j: 4 lines down · f(: onto the next '('")
+
+  -- made exercises: 40 moves and 30 edits on the snippets, each one played
+  math.randomseed(7)
+  local bad_gen, n_move, n_edit = {}, 0, 0
+  local corpus = gen.corpus()
+  for i = 1, 70 do
+    local src = corpus[(i % #corpus) + 1]
+    local ex = i <= 40 and gen.move(src) or gen.edit(src)
+    if ex then
+      local p = ex.parsed
+      local out, pos = gen.play(p.lines, p.start, ex.solution)
+      local good = ex.kind == "move" and (pos[1] == p.target[1] and pos[2] == p.target[2])
+        or ex.kind == "edit" and vim.deep_equal(out, p.expected)
+      if ex.kind == "move" then
+        n_move = n_move + 1
+      else
+        n_edit = n_edit + 1
+      end
+      if not good or engine.par(ex) > 12 or not ex.why or not ex.goal then
+        bad_gen[#bad_gen + 1] = ex.goal .. " " .. ex.solution
+      end
+    end
+  end
+  lib.check(
+    ("made exercises: %d moves, %d edits, all reach their goal"):format(n_move, n_edit),
+    #bad_gen == 0 and n_move >= 30 and n_edit >= 20,
+    vim.inspect(bad_gen)
+  )
+  -- … and in the practice window: the shortest way is perfect, nothing kept
+  local fresh = gen.fresh(4)
+  ui = engine.run({ items = fresh })
+  vim.wait(20)
+  local fresh_ok = ui.ex and ui.ex.id:match("^gen:") and ui.card == nil
+  vim.api.nvim_feedkeys(vim.keycode(ui.ex.solution), "tx", false)
+  vim.wait(500, function()
+    return ui.done
+  end, 10)
+  lib.check(
+    "a fresh one: no lesson card, perfect with its way, not kept in a box",
+    fresh_ok and ui.session.results[1].grade == "perfect" and store.get(ui.ex.id) == nil,
+    vim.inspect({ ui.ex.goal, ui.ex.solution, ui.session.results })
+  )
+  engine.close()
+
+  -- practice on your own file
+  local src_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_lines(src_buf, 0, -1, false, gen.snippets[1].lines)
+  vim.api.nvim_set_current_buf(src_buf)
+  vim.bo[src_buf].filetype = "lua"
+  vim.api.nvim_win_set_cursor(0, { 5, 0 })
+  local here, here_src = gen.here(src_buf, 0, 6)
+  local here_ok = #here == 6 and here_src.lang == "lua" and #here_src.lines >= 10
+  for _, it in ipairs(here) do
+    local ex = it.make()
+    here_ok = here_ok and ex ~= nil and ex.lang == "lua"
+  end
+  lib.check("here: exercises from the lines around the cursor", here_ok, vim.inspect(here_src))
+  local okh = pcall(vim.cmd, "KeyDojoHere")
+  lib.check(":KeyDojoHere opens on this file", okh and engine.state() and engine.state().ex.lang == "lua")
+  engine.close()
+  vim.api.nvim_buf_delete(src_buf, { force = true })
+
+  -- the key coach's habits bring exercises back today
+  vim.fn.delete(vim.g.keydojo_file)
+  store.reset_cache()
+  for _, ex in ipairs(lessons[1].exercises) do
+    store.record(ex.id, "perfect", 1, 1)
+  end
+  local flagged = session.flag("counts")
+  lib.check(
+    "flag counts: 3 of them due today, once a day",
+    flagged == 3 and #session.due() == 3 and session.flag("counts") == 0,
+    { flagged, #session.due() }
+  )
+
+  -- fluency: a perfect one's time is kept
+  local e2 = store.record("x.t", "perfect", 2, 2, 900)
+  lib.check("time kept; fast and perfect = fluent", e2.best_ms == 900 and e2.fluent == true)
+  daily = session.daily()
+  lib.check(
+    "a day ends with 2 fresh ones",
+    #daily == 10 and daily[9].make and daily[10].make and daily[10].topic.id == "fresh",
+    #daily
+  )
+
+  -- the daily reminder: once, only before practising today
+  vim.fn.delete(vim.g.keydojo_file)
+  store.reset_cache()
+  local kd = require("keydojo")
+  local r1 = kd.reminder()
+  local said = {}
+  local notify = vim.notify
+  vim.notify = function(m)
+    said[#said + 1] = m
+  end
+  kd.remind()
+  kd.remind()
+  vim.notify = notify
+  lib.check(
+    "reminder: once a day, says what is next",
+    r1 and r1:find("Counts and lines", 1, true) and #said == 1 and kd.reminder() == nil,
+    vim.inspect({ r1, said })
+  )
 
   -- stats
   local text = {}

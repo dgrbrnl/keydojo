@@ -1,0 +1,121 @@
+*keydojo.txt*  Practise Neovim's keys: lessons, exercises, spaced repetition
+
+==============================================================================
+CONTENTS                                                    *keydojo-contents*
+
+  1. Introduction .......................... |keydojo-intro|
+  2. Commands .............................. |keydojo-commands|
+  3. While practising ...................... |keydojo-keys|
+  4. Grades, repetition, progression ....... |keydojo-progress|
+  5. Fresh exercises and your own code ..... |keydojo-fresh|
+  6. Setup ................................. |keydojo-setup|
+  7. Writing exercises ..................... |keydojo-exercises|
+
+==============================================================================
+1. INTRODUCTION                                                *keydojo-intro*
+
+keydojo teaches Neovim's keys the way you would learn a language: a short
+lesson, then exercises in a real buffer, your keystrokes against the
+shortest way (the par), and spaced repetition so what you learn stays.
+
+21 topics, 108 exercises: counts and lines, words, start and end of the
+line, find on the line, new lines and changes, operators, text objects,
+search, paragraphs and brackets, the dot, visual mode, registers and
+macros, undo / numbers / substitute; on real code (Lua, Python,
+JavaScript, Go, Java, highlighted with treesitter): arguments and strings,
+blocks and methods, moving lines, rename and refactor, comments, typing in
+code; then marks and jumps, and power edits (:g, :norm, g CTRL-A, :sort).
+
+==============================================================================
+2. COMMANDS                                                 *keydojo-commands*
+
+:KeyDojo                                                            *:KeyDojo*
+    Today's session: exercises due for review, then new ones from the
+    topic you are on, then two fresh ones (10 in all).
+
+:KeyDojoTopic [{id}]                                           *:KeyDojoTopic*
+    One topic, every exercise. Without {id}: a menu.
+
+:KeyDojoReview                                                *:KeyDojoReview*
+    Every exercise due for review.
+
+:KeyDojoDrill [code]                                           *:KeyDojoDrill*
+    More practice: the exercises you know least, and three fresh ones.
+    With "code": only the code topics.
+
+:KeyDojoHere                                                    *:KeyDojoHere*
+    Practise on the file you are in: get to marked spots and change
+    marked words, lines and parentheses in the lines around the cursor.
+
+:KeyDojoStats                                                  *:KeyDojoStats*
+    Streak, this week and the one before, how close to the shortest way
+    you are, what is fluent, the last 12 weeks, each topic, the weakest.
+
+==============================================================================
+3. WHILE PRACTISING                                             *keydojo-keys*
+
+The practice window is a normal buffer: use Neovim as always. Keys your
+config remaps (a jump plugin on s, a yank ring on p …) are Neovim's own
+there. With your leader key:
+
+  <Leader>h   a hint; again for the next step: a nudge, the first keys,
+              the answer
+  <Leader>r   start the exercise again
+  <Leader>n   skip (the shortest way is played for you)
+  <Leader>q   stop
+  <CR>        the next exercise, once one is done
+
+<F1> <F2> <F3> <F10> do the same where the keyboard sends them (on a Mac
+they are media keys unless fn is held). These keys are not counted.
+
+==============================================================================
+4. GRADES, REPETITION, PROGRESSION                          *keydojo-progress*
+
+  ★★★  your keys at or under the par
+  ★★☆  close to it (or with a hint)
+  ★☆☆  done (or with the answer shown)
+  ⚡    ★★★ and quick: fluent
+
+Well past the par (par 3: 11 keys) the exercise stops, counts as missed,
+and the shortest way is played on the text from the start, key by key.
+
+Each exercise sits in a box: ★★★ moves it up two, ★★☆ one, a slow or
+missed one goes back. It comes back after 1, 2, 4, 8, 16 days. Box 3 is
+learned; a topic with 80% learned opens the next one.
+
+==============================================================================
+5. FRESH EXERCISES AND YOUR OWN CODE                           *keydojo-fresh*
+
+So a session isn't always the same text, fresh exercises are made on the
+spot: a random spot to get to, or a word, line, parentheses or line end
+to change, on code snippets or on your file (|:KeyDojoHere|). Their par
+comes from a solver that tries Neovim's own motions and keeps the
+shortest natural way (it prefers f, counts and words to rarely used
+motions). Each one is played once before you see it.
+
+Fresh exercises count in the days and stats, not in the boxes.
+
+                                                               *keydojo-flag*
+require("keydojo").flag({habit}) brings the exercises for a habit seen in
+your real editing back today (up to three, once a day): "counts" (j j j
+j), "find" (l l l l), "words". A key coach can call it.
+
+==============================================================================
+6. SETUP                                                       *keydojo-setup*
+>lua
+    require("keydojo").setup({
+      file = nil,       -- progress file (stdpath("data")/keydojo.json)
+      daily_size = 10,  -- exercises in :KeyDojo
+      remind = false,   -- true: once a day, say what is due
+    })
+<
+==============================================================================
+7. WRITING EXERCISES                                       *keydojo-exercises*
+
+lua/keydojo/lessons*.lua: each exercise has a text with markers ({c} where
+you start, {t} the target), a goal, the shortest solution, why it works
+and a hint; `expected` for an edit, `lang` for code, `also` for other ways
+just as short, `setup` keys run first. The tests play every solution and
+check it reaches the goal in exactly its par.
+
+ vim:tw=78:ts=8:ft=help:norl:

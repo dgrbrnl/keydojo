@@ -10,6 +10,38 @@ function M.setup(opts)
   end
   local s = require("keydojo.session")
   s.daily_size = opts.daily_size or s.daily_size
+  if opts.remind then
+    -- once a day, a few seconds after start: what is due, if you haven't
+    -- practised yet today
+    vim.defer_fn(M.remind, type(opts.remind) == "number" and opts.remind or 3000)
+  end
+end
+
+-- The reminder's text, or nil when there is nothing to say (practised
+-- today, or already said today).
+function M.reminder()
+  local store = require("keydojo.store")
+  local d = store.load()
+  if d.flags.remind == store.today() or d.days[store.today()] then
+    return nil
+  end
+  local due = #require("keydojo.session").due()
+  local streak = store.streak()
+  local cur = require("keydojo.session").current()
+  local what = due > 0 and ("%d exercise%s due for review"):format(due, due == 1 and "" or "s")
+    or ("next: %s"):format(cur and cur.title or "a drill")
+  local keep = streak > 0 and (" — keep your %d-day streak"):format(streak) or ""
+  return ("Vim keys: %s%s · :KeyDojo (5 min)"):format(what, keep)
+end
+
+function M.remind()
+  local text = M.reminder()
+  if text then
+    local store = require("keydojo.store")
+    store.load().flags.remind = store.today()
+    store.save()
+    vim.notify(text, vim.log.levels.INFO, { title = "keydojo" })
+  end
 end
 
 -- :KeyDojo — today's session: reviews due, then the topic you are on.
@@ -51,6 +83,18 @@ end
 function M.drill(kind)
   local items = require("keydojo.session").drill(kind ~= "" and kind or nil)
   require("keydojo.engine").run({ items = items })
+end
+
+-- :KeyDojoHere — practise on the file you are in (the lines around the
+-- cursor): get to marked spots, change marked words, lines, parentheses.
+function M.here()
+  local items = require("keydojo.gen").here(0, 0, 10)
+  require("keydojo.engine").run({ items = items })
+end
+
+-- The key coach saw a habit (session.flag): its exercises come back today.
+function M.flag(kind)
+  return require("keydojo.session").flag(kind)
 end
 
 -- :KeyDojoReview — everything due.

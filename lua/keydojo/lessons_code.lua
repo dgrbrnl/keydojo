@@ -34,6 +34,7 @@ return {
       },
       {
         id = "code_args.cib",
+        also = { "ci(ok<Esc>" },
         kind = "edit",
         lang = "javascript",
         goal = "Make the condition just 'ok'",
@@ -404,6 +405,7 @@ return {
       },
       {
         id = "code_comments.para",
+        also = { "gc2j" },
         kind = "edit",
         lang = "python",
         goal = "Comment out the three lines",
@@ -455,6 +457,7 @@ return {
     exercises = {
       {
         id = "code_insert.ea",
+        also = { "f(i_all<Esc>" },
         kind = "edit",
         lang = "python",
         goal = "Rename run to run_all",

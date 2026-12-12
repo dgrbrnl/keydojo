@@ -34,6 +34,50 @@ function M.lines()
     { "    Due for review ", "Comment" },
     { tostring(#session.due()), #session.due() > 0 and "DiagnosticWarn" or "Normal" },
   })
+  -- this week against the one before: keys to the shortest way
+  local last = store.window(7, 7)
+  local last_eff = last.keys > 0 and math.floor(last.par / last.keys * 100 + 0.5) or nil
+  local fluent, kept = 0, 0
+  for _, e in pairs(store.load().exercises) do
+    kept = kept + 1
+    fluent = fluent + (e.fluent and 1 or 0)
+  end
+  add({
+    { "  Last week ", "Comment" },
+    { last_eff and (last_eff .. "%") or "–" },
+    {
+      eff and last_eff and (eff >= last_eff and ("  ▲ %d"):format(eff - last_eff) or ("  ▼ %d"):format(
+        last_eff - eff
+      )) or "",
+      eff and last_eff and eff >= last_eff and "DiagnosticOk" or "DiagnosticWarn",
+    },
+    { "    Fluent ", "Comment" },
+    { ("%d of %d"):format(fluent, kept), fluent > 0 and "DiagnosticOk" or "Normal" },
+    { "  (★★★ and quick)", "Comment" },
+  })
+  add({ { "" } })
+  -- the last 12 weeks, a column a week, Monday on top
+  add({ { "  Last 12 weeks", "Comment" } })
+  local days = store.load().days
+  local now = os.time()
+  local wday = (tonumber(os.date("%w", now)) + 6) % 7 -- Monday 0
+  local names = { "Mon", "   ", "Wed", "   ", "Fri", "   ", "Sun" }
+  for d = 0, 6 do
+    local row = { { "  " .. names[d + 1] .. " ", "Comment" } }
+    for w = 11, 0, -1 do
+      local ago = w * 7 + (wday - d)
+      local cell, hl = " ", "Comment"
+      if ago >= 0 then
+        local day = days[os.date("%Y-%m-%d", now - ago * 86400)]
+        local n = day and day.n or 0
+        cell = n == 0 and "·" or n < 5 and "▪" or n < 10 and "■" or "█"
+        hl = n == 0 and "Comment" or "DiagnosticOk"
+      end
+      row[#row + 1] = { cell .. " ", hl }
+    end
+    add(row)
+  end
+  add({ { "      · none  ▪ 1-4  ■ 5-9  █ 10+", "Comment" } })
   add({ { "" } })
   add({ { "  Topic                        Learned                  Keys", "Comment" } })
   local current = session.current()
@@ -55,6 +99,32 @@ function M.lines()
       { seen < total and ("  (%d new)"):format(total - seen) or "         ", "Comment" },
       { keys > 0 and ("  %3d%%"):format(math.floor(par / keys * 100 + 0.5)) or "     –", "Comment" },
     })
+  end
+  -- the topics furthest from the shortest way: practise those
+  local weak = {}
+  for _, t in ipairs(session.topics()) do
+    local keys, par = 0, 0
+    for _, ex in ipairs(t.exercises) do
+      local e = store.get(ex.id)
+      if e and e.best then
+        keys, par = keys + e.best, par + require("keydojo.engine").par(ex)
+      end
+    end
+    if keys > 0 and par / keys < 0.95 then
+      weak[#weak + 1] = { t.title, par / keys }
+    end
+  end
+  table.sort(weak, function(a, b)
+    return a[2] < b[2]
+  end)
+  if #weak > 0 then
+    local segs = { { "  Weakest  ", "Comment" } }
+    for i = 1, math.min(3, #weak) do
+      segs[#segs + 1] = { ("%s %d%%"):format(weak[i][1], math.floor(weak[i][2] * 100 + 0.5)), "DiagnosticWarn" }
+      segs[#segs + 1] = { i < math.min(3, #weak) and " · " or "" }
+    end
+    add({ { "" } })
+    add(segs)
   end
   add({ { "" } })
   add({ { "  ▶ the topic you are on · ✓ learned · Keys: the shortest way ÷ your best", "Comment" } })
@@ -93,8 +163,8 @@ function M.open()
   local win = vim.api.nvim_open_win(buf, true, {
     relative = "editor",
     width = width,
-    height = #lines,
-    row = math.floor((vim.o.lines - #lines) / 2) - 1,
+    height = math.min(#lines, vim.o.lines - 4), -- (taller than the screen: it scrolls)
+    row = math.max(0, math.floor((vim.o.lines - math.min(#lines, vim.o.lines - 4)) / 2) - 1),
     col = math.floor((vim.o.columns - width) / 2),
     style = "minimal",
     border = "rounded",

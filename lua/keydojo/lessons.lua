@@ -430,6 +430,7 @@ local lessons = {
       },
       {
         id = "objects.di",
+        also = { "dib" },
         kind = "edit",
         goal = "Delete everything inside the parentheses",
         text = "call(a, {c}b, c)",
@@ -450,6 +451,7 @@ local lessons = {
       },
       {
         id = "objects.braces",
+        also = { "ciBx = 2<Esc>" },
         lang = "lua",
         kind = "edit",
         goal = "Change the table's content to 'x = 2'",
@@ -674,6 +676,7 @@ local lessons = {
     exercises = {
       {
         id = "visual.lines",
+        also = { "2dd" },
         kind = "edit",
         goal = "Delete the first two lines",
         text = "{c}drop\ndrop\nkeep",
@@ -684,6 +687,7 @@ local lessons = {
       },
       {
         id = "visual.upper",
+        also = { "gUiw" },
         kind = "edit",
         goal = "Make 'loud' uppercase",
         text = "make lo{c}ud",
@@ -835,4 +839,6 @@ local lessons = {
 
 -- then the same keys on real code
 vim.list_extend(lessons, require("keydojo.lessons_code"))
+-- and marks, jumps, edits on many lines
+vim.list_extend(lessons, require("keydojo.lessons_more"))
 return lessons

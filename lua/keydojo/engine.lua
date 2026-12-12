@@ -53,6 +53,9 @@ end
 -- The text of an exercise without its markers: lines, where you start
 -- ({ row 1-based, col 0-based }), the target, the expected lines.
 function M.parse(ex)
+  if ex.parsed then -- (made on the spot: already plain)
+    return ex.parsed
+  end
   local lines, start, target = {}, nil, nil
   for row, raw in ipairs(vim.split(ex.text, "\n", { plain = true })) do
     local line = raw
@@ -140,7 +143,9 @@ function M.load(ex, parsed, buf, win)
     vim.api.nvim_win_call(win, function()
       vim.cmd("normal " .. vim.keycode(ex.setup))
     end)
-    vim.api.nvim_win_set_cursor(win, { math.min(parsed.start[1], vim.api.nvim_buf_line_count(buf)), parsed.start[2] })
+    if not ex.keep_cursor then -- (a jump exercise starts where the setup left you)
+      vim.api.nvim_win_set_cursor(win, { math.min(parsed.start[1], vim.api.nvim_buf_line_count(buf)), parsed.start[2] })
+    end
   end
 end
 
@@ -510,6 +515,12 @@ local function result_card(reason, grade, played)
     { M.stars[grade], grade == "perfect" and "KeyDojoGood" or grade == "missed" and "KeyDojoBad" or "KeyDojoMeh" },
     { text },
   }
+  if not reason and ui.ms then
+    head[#head + 1] = { ("  · %.1f s"):format(ui.ms / 1000), "KeyDojoDim" }
+    if grade == "perfect" and ui.ms <= store.fluent_ms(par) then
+      head[#head + 1] = { "  ⚡ fluent", "KeyDojoGood" }
+    end
+  end
   if not reason and ui.hint_level > 0 then
     head[#head + 1] = { ui.hint_level == 3 and "  (answer shown)" or "  (with a hint)", "KeyDojoDim" }
   end
@@ -531,6 +542,9 @@ local function result_card(reason, grade, played)
     }
   else
     rows[#rows + 1] = { { "shortest  ", "KeyDojoDim" }, { ex.solution, "KeyDojoKey" } }
+  end
+  if ex.also then -- (other ways just as short)
+    rows[#rows + 1] = { { "also      ", "KeyDojoDim" }, { table.concat(ex.also, "   "), "KeyDojoKey" } }
   end
   rows[#rows + 1] = { { ex.why } }
   if reason then
@@ -558,7 +572,8 @@ local function complete(reason)
   local ex, par = ui.ex, M.par(ui.ex)
   local grade = reason and "missed" or M.grade(ui.keys, par, ui.hint_level)
   local keys = not reason and ui.keys or nil
-  store.record(ex.id, grade, keys, par)
+  ui.ms = not reason and ui.t0 and (vim.uv.hrtime() - ui.t0) / 1e6 or nil
+  store.record(ex.id, grade, keys, par, ui.ms)
   table.insert(ui.session.results, { id = ex.id, grade = grade, keys = keys, par = par })
   ui.session.grades[ui.i] = grade
   ui.grade, ui.reason = grade, reason
@@ -617,6 +632,34 @@ local function mark_target()
   return 1
 end
 
+-- The marks of an exercise: a move's target, an edit's marked place (a
+-- word, a range, a line) when it has one.
+local function mark()
+  if ui.ex.kind == "move" and ui.parsed.target then
+    return mark_target()
+  end
+  local m = ui.ex.mark
+  if not m then
+    return
+  end
+  local line = vim.api.nvim_buf_get_lines(ui.buf, m[1] - 1, m[1], false)[1] or ""
+  if not m[2] then
+    vim.api.nvim_buf_set_extmark(ui.buf, ns, m[1] - 1, 0, {
+      line_hl_group = "KeyDojoTargetLine",
+      virt_text = { { "  ◀ this line", "KeyDojoMark" } },
+      virt_text_pos = "eol",
+    })
+    return
+  end
+  vim.api.nvim_buf_set_extmark(ui.buf, ns, m[1] - 1, math.min(m[2], #line), {
+    end_col = math.min(m[3], #line),
+    hl_group = "KeyDojoTarget",
+    priority = 200,
+    virt_text = { { "  ◀ here", "KeyDojoMark" } },
+    virt_text_pos = "eol",
+  })
+end
+
 -- Play the shortest way: the exercise from the start, then its keys one at
 -- a time (each step runs the keys so far on the fresh text: a key that only
 -- starts a command shows nothing until the command is whole).
@@ -630,9 +673,7 @@ demo = function()
     end
     vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
     M.load(ex, ui.parsed, ui.buf, ui.win)
-    if ex.kind == "move" and ui.parsed.target then
-      mark_target()
-    end
+    mark()
     if i > 0 then
       vim.fn.setreg("a", "")
       vim.api.nvim_win_call(ui.win, function()
@@ -655,9 +696,19 @@ end
 start_item = function()
   local item = ui.session.items[ui.i]
   local d = store.load()
+  if not item.ex and item.make then -- (made when reached)
+    item.ex = item.make()
+    if not item.ex then -- (nothing fitting in that text: on to the next)
+      table.remove(ui.session.items, ui.i)
+      if ui.i > #ui.session.items then
+        return finish_session()
+      end
+      return start_item()
+    end
+  end
   ui.ex = item.ex
   -- a topic's lesson card the first time
-  if not d.intro[item.topic.id] and not item.review then
+  if not d.intro[item.topic.id] and not item.review and not item.nocard then
     d.intro[item.topic.id] = true
     store.save()
     ui.card = "lesson"
@@ -668,15 +719,14 @@ start_item = function()
   end
   ui.card = nil
   ui.parsed = M.parse(item.ex)
-  ui.keys, ui.typed, ui.hint_level, ui.done = 0, {}, 0, false
+  ui.keys, ui.typed, ui.hint_level, ui.done, ui.t0, ui.ms = 0, {}, 0, false, nil, nil
   ui.counting = false
   vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
   vim.wo[ui.win].number, vim.wo[ui.win].relativenumber, vim.wo[ui.win].cursorline = true, true, true
   ui.demo, ui.note = nil, nil
   M.load(ui.ex, ui.parsed, ui.buf, ui.win)
-  if ui.ex.kind == "move" and ui.parsed.target then
-    mark_target()
-  end
+  ui.base = vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false) -- (after its setup keys)
+  mark()
   titles("keydojo · " .. item.topic.title, ui.ex.lang or "text", FOOT_TASK())
   show_task()
   ui.counting = true
@@ -703,6 +753,7 @@ local function on_key(_, typed_key)
   end
   -- (a mapping arrives as one event with all its keys typed: <Space>h, gcc)
   ui.keys = ui.keys + M.keycount(k)
+  ui.t0 = ui.t0 or vim.uv.hrtime()
   ui.typed[#ui.typed + 1] = k
   -- (after the key has done its work: the count, and whether that did it)
   vim.schedule(function()
@@ -864,7 +915,7 @@ function M.run(session)
   vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave" }, {
     buffer = buf,
     callback = function()
-      if moving() and not vim.deep_equal(vim.api.nvim_buf_get_lines(buf, 0, -1, false), ui.parsed.lines) then
+      if moving() and ui.base and not vim.deep_equal(vim.api.nvim_buf_get_lines(buf, 0, -1, false), ui.base) then
         vim.schedule(function()
           if not moving() then
             return
@@ -872,12 +923,12 @@ function M.run(session)
           local pos = vim.api.nvim_win_get_cursor(ui.win)
           local ul = vim.bo[buf].undolevels
           vim.bo[buf].undolevels = -1
-          vim.api.nvim_buf_set_lines(buf, 0, -1, false, ui.parsed.lines)
+          vim.api.nvim_buf_set_lines(buf, 0, -1, false, ui.base)
           vim.bo[buf].undolevels = ul
           vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
           mark_target()
-          local row = math.min(pos[1], #ui.parsed.lines)
-          vim.api.nvim_win_set_cursor(ui.win, { row, math.min(pos[2], math.max(0, #ui.parsed.lines[row] - 1)) })
+          local row = math.min(pos[1], #ui.base)
+          vim.api.nvim_win_set_cursor(ui.win, { row, math.min(pos[2], math.max(0, #ui.base[row] - 1)) })
           say()
         end)
       end

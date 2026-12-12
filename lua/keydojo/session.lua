@@ -3,6 +3,7 @@
 --            its exercises not yet learned, until 10 in all
 --   topic    every exercise of one topic (the lesson card first)
 --   review   everything due
+--   daily and drill end with fresh ones: made on the spot (gen.lua)
 -- Progression: topics are learned in order; the one you are on is the first
 -- not yet learned (80% of its exercises in box 3 or higher). You can open
 -- any topic, but the daily session follows the order.
@@ -10,7 +11,7 @@ local store = require("keydojo.store")
 local lessons = require("keydojo.lessons")
 local M = {}
 
-M.daily_size, M.daily_reviews = 10, 6
+M.daily_size, M.daily_reviews, M.daily_fresh = 10, 6, 2
 M.topic_done = 0.8
 
 function M.topics()
@@ -78,6 +79,7 @@ function M.due()
 end
 
 function M.daily()
+  local size = M.daily_size - M.daily_fresh
   local items = vim.list_slice(M.due(), 1, M.daily_reviews)
   local taken = {}
   for _, it in ipairs(items) do
@@ -85,7 +87,7 @@ function M.daily()
   end
   local function add_from(topic)
     for _, ex in ipairs(topic.exercises) do
-      if #items >= M.daily_size then
+      if #items >= size then
         return
       end
       local e = store.get(ex.id)
@@ -99,7 +101,7 @@ function M.daily()
   local _, i = M.current()
   for k = i, #lessons do
     add_from(lessons[k])
-    if #items >= M.daily_size then
+    if #items >= size then
       break
     end
   end
@@ -114,9 +116,9 @@ function M.daily()
     table.sort(all, function(a, b)
       return a.last < b.last
     end)
-    items = vim.list_slice(all, 1, M.daily_size)
+    items = vim.list_slice(all, 1, size)
   end
-  return items
+  return vim.list_extend(items, require("keydojo.gen").fresh(M.daily_fresh))
 end
 
 -- More practice (:KeyDojoDrill): the exercises you know least first (lowest
@@ -153,7 +155,35 @@ function M.drill(kind)
     end
     return a.order < b.order
   end)
-  return vim.list_slice(pool, 1, M.daily_size)
+  local items = vim.list_slice(pool, 1, M.daily_size - 3)
+  return vim.list_extend(items, require("keydojo.gen").fresh(3, kind == "code"))
+end
+
+-- The key coach (or anything watching your real editing) says which
+-- habit it saw: "counts" (j j j j), "find" (l l l l, w w w), "words": the
+-- exercises for it come back today (up to 3, once a day per habit).
+M.coach_topics = { counts = { "counts" }, find = { "find", "line" }, words = { "words" } }
+
+function M.flag(kind)
+  local d = store.load()
+  if d.flags[kind] == store.today() or not M.coach_topics[kind] then
+    return 0
+  end
+  d.flags[kind] = store.today()
+  local n = 0
+  for _, t in ipairs(lessons) do
+    if vim.tbl_contains(M.coach_topics[kind], t.id) then
+      for _, ex in ipairs(t.exercises) do
+        local e = store.get(ex.id)
+        if e and n < 3 and (e.due or "") > store.today() then
+          e.due = store.today()
+          n = n + 1
+        end
+      end
+    end
+  end
+  store.save()
+  return n
 end
 
 function M.topic(topic)

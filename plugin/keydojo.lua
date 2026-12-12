@@ -33,6 +33,10 @@ end, {
   end,
 })
 
+vim.api.nvim_create_user_command("KeyDojoHere", function()
+  require("keydojo").here()
+end, { desc = "Practise on this file: marked spots and edits around the cursor" })
+
 vim.api.nvim_create_user_command("KeyDojoStats", function()
   require("keydojo").stats()
 end, { desc = "Your progress" })

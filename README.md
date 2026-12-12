@@ -4,14 +4,25 @@ Practise Neovim's keys the way you would learn a language: a short lesson,
 then exercises in a real buffer, your keystrokes against the shortest way,
 and spaced repetition so what you learn stays.
 
-- **19 topics, 98 exercises**: counts and lines, words, start and end of the
+- **21 topics, 108 exercises**: counts and lines, words, start and end of the
   line, find on the line, new lines and changes, operators, text objects,
   search, paragraphs and brackets, the dot, visual mode, registers and
   macros, undo / numbers / substitute — then **on real code** (Lua, Python,
   JavaScript, Go, Java, highlighted with treesitter): arguments and strings,
   blocks and methods (`[{` `]}` `]m` `di{` `>i{`), moving and indenting lines,
   rename and refactor (`*` `cgn` `:%s//new/g` `gUiw`), comments (`gcc` `gcip`),
-  typing in code (`ea` `S` `ct;` `gi`).
+  typing in code (`ea` `S` `ct;` `gi`); then marks and jumps (`Ctrl-o` `` `a ``
+  `'.` `gv`) and power edits (`:g/pat/d` `:%norm A;` `g Ctrl-a` `:sort`).
+- **Fresh exercises**: made on the spot so a session isn't always the same
+  text — a random spot to get to, or a word, line, parentheses or line end to
+  change, on code snippets or **on the file you are in** (`:KeyDojoHere`).
+  Their par comes from a solver that tries Neovim's own motions and keeps the
+  shortest natural way (`7jf*`, `4jw`); each is played once before you see it.
+- **Speed**: each exercise is timed; ★★★ and quick is ⚡ fluent.
+- **Habits from real editing**: `require("keydojo").flag("counts")` (or
+  `"find"`, `"words"`) brings those exercises back today — a key coach that
+  sees `jjjjjjj` can call it.
+- **A daily reminder** (`remind = true`): once a day, what is due.
 - **A lesson card** before each topic the first time: what the keys do, in a
   few lines, and a table of them.
 - **Exercises in a real buffer**: get the cursor to a highlighted spot, or
@@ -35,8 +46,8 @@ and spaced repetition so what you learn stays.
 - **Spaced repetition**: each exercise sits in a box (Leitner); perfect moves
   it up two, good one, a slow or skipped one goes back. It comes back after
   1, 2, 4, 8, 16 days.
-- **Stats**: streak, this week, keys against the shortest way, what is due,
-  each topic with a bar.
+- **Stats**: streak, this week against the last, keys against the shortest
+  way, what is fluent, the last 12 weeks, each topic with a bar, the weakest.
 
 ## Use
 
@@ -45,7 +56,8 @@ and spaced repetition so what you learn stays.
 | `:KeyDojo` | today's session: reviews due, then new exercises of the topic you are on (10) |
 | `:KeyDojoTopic [id]` | one topic (a menu without an id) |
 | `:KeyDojoReview` | everything due |
-| `:KeyDojoDrill [code]` | more practice: the exercises you know least (`code`: only the code topics) |
+| `:KeyDojoDrill [code]` | more practice: the exercises you know least, and fresh ones (`code`: only the code topics) |
+| `:KeyDojoHere` | practise on the file you are in |
 | `:KeyDojoStats` | your progress |
 
 While practising (with your leader key): **Space h** hint (again for the next
@@ -60,13 +72,13 @@ so it never looks like the cursor; edit exercises show the text you want.
 -- lazy.nvim
 {
   "dgrbrnl/keydojo",
-  cmd = { "KeyDojo", "KeyDojoTopic", "KeyDojoReview", "KeyDojoDrill", "KeyDojoStats" },
+  cmd = { "KeyDojo", "KeyDojoTopic", "KeyDojoReview", "KeyDojoDrill", "KeyDojoHere", "KeyDojoStats" },
   keys = { { "<Leader>zk", "<Cmd>KeyDojo<CR>", desc = "Practise vim keys" } },
-  opts = {}, -- file = path to the progress file, daily_size = 10
+  opts = {}, -- file = progress file, daily_size = 10, remind = false
 }
 ```
 
-Progress is kept in `stdpath("data")/keydojo.json`.
+Progress is kept in `stdpath("data")/keydojo.json`. `:help keydojo` for the rest.
 
 ## Exercises
 
