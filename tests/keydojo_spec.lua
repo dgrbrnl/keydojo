@@ -177,7 +177,10 @@ lib.run(function()
   info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
   lib.check(
     "third hint: the answer; typed keys on the card",
-    ui.hint_level == 3 and info:find("answer  3w", 1, true) and info:find("wwb", 1, true) ~= nil,
+    ui.hint_level == 3
+      and info:find("from here  2w", 1, true)
+      and info:find("the blue plays it", 1, true)
+      and info:find("wwb", 1, true) ~= nil,
     info
   )
   lib.check("over par is said", info:find("over par", 1, true) ~= nil, info)
@@ -187,7 +190,12 @@ lib.run(function()
   vim.api.nvim_feedkeys(vim.keycode("<F1><F1>"), "tx", false)
   vim.wait(20)
   info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
-  lib.check("second hint: the first keys", info:find("starts with  3 …", 1, true) ~= nil, info)
+  local ghosts = #vim.api.nvim_buf_get_extmarks(ui.buf, vim.api.nvim_create_namespace("keydojo_ghost"), 0, -1, {})
+  lib.check(
+    "second hint: the first step from here, explained, and a ghost cursor shows where it lands",
+    info:find("next  3w  3× to the next word", 1, true) and ghosts > 0,
+    { info, ghosts }
+  )
   vim.api.nvim_feedkeys("3w", "tx", false)
   vim.wait(500, function()
     return ui.done
@@ -236,7 +244,7 @@ lib.run(function()
     ui.done
       and ui.session.results[1].grade == "missed"
       and vim.deep_equal(vim.api.nvim_win_get_cursor(ui.win), { 1, 16 })
-      and info:find("watch     3w", 1, true)
+      and info:find("watch      3w", 1, true)
       and info:find("shortest way", 1, true) ~= nil,
     info
   )
@@ -540,6 +548,36 @@ lib.run(function()
     #daily == 10 and daily[9].make and daily[10].make and daily[10].topic.id == "fresh",
     #daily
   )
+
+  -- a path, hop by hop: 3w is three hops; 2j two
+  local hops = engine.path({ "one two three four", "x", "y" }, { 1, 0 }, "3w2j")
+  lib.check("path: a count's hops one by one", #hops == 5 and hops[3][2] == 14 and hops[5][1] == 3, vim.inspect(hops))
+
+  -- ← → after an exercise: the shortest way step by step
+  local tsx, exsx = session.find("repeat.find")
+  store.load().intro[tsx.id] = true
+  ui = engine.run({ items = { { topic = tsx, ex = exsx } } })
+  vim.wait(20)
+  vim.api.nvim_feedkeys(vim.keycode(exsx.solution), "tx", false)
+  vim.wait(500, function()
+    return ui.done
+  end, 10)
+  vim.api.nvim_feedkeys(vim.keycode("<Right><Right>"), "tx", false)
+  vim.wait(30)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  local at2 = vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false)[1]
+  vim.api.nvim_feedkeys(vim.keycode("<Left>"), "tx", false)
+  vim.wait(30)
+  local at1 = vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false)[1]
+  lib.check(
+    "arrows: step 2 of 4 explained (r; replaces), back a step",
+    info:find("step 2 of 4", 1, true)
+      and info:find("replace the character with ';'", 1, true)
+      and at2 == "a;b,c"
+      and at1 == "a,b,c",
+    { info, at2, at1 }
+  )
+  engine.close()
 
   -- your keys in words
   local explain = require("keydojo.explain")

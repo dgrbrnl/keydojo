@@ -42,8 +42,12 @@ and spaced repetition so what you learn stays.
   text from the start, Space s the shortest. The editor behind is dimmed.
 - **What next** when a session ends: the next lesson, this one again, a
   topic, a drill.
-- **Hints in three steps**: a nudge, the first keys, the answer (★★☆ at best
-  after a hint, ★☆☆ after the answer).
+- **Hints in three steps**: a nudge, the first step (its keys and what they
+  do), the whole way — from where your cursor is now. A blue ghost cursor
+  shows where the keys take you, hop by hop (3w: three hops), until you
+  move. ★★☆ at best after a hint, ★☆☆ after the answer.
+- **Replays step by step**: each step lit with what it does under it, a
+  trail of where the cursor has been; ← → to go at your own pace.
 - **Your own keys out of the way**: in the practice window, keys your config
   remaps (a jump plugin on `s`/`S`, a yank ring on `y`/`p`, …) are Neovim's
   own, and the buffer gets no language server, completion or auto-pairs.

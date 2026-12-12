@@ -171,6 +171,113 @@ local function mix(a, b, f)
   return out
 end
 
+-- Ghosts: where the cursor will be (a hint) or has been (a replay). A
+-- path is the cursor positions a key string goes through, a count of a
+-- simple motion one hop at a time (3w: three hops).
+local ghost_ns = vim.api.nvim_create_namespace("keydojo_ghost")
+local ghost_timer
+M.ghost_ms = 260
+
+local function ghost_stop()
+  if ghost_timer then
+    ghost_timer:stop()
+    ghost_timer:close()
+    ghost_timer = nil
+  end
+end
+
+local function ghost_clear()
+  ghost_stop()
+  if ui and ui.buf and vim.api.nvim_buf_is_valid(ui.buf) then
+    vim.api.nvim_buf_clear_namespace(ui.buf, ghost_ns, 0, -1)
+  end
+end
+M.ghost_clear = ghost_clear
+
+local function ghost_at(pos, group, label)
+  local line = vim.api.nvim_buf_get_lines(ui.buf, pos[1] - 1, pos[1], false)[1]
+  if not line then
+    return
+  end
+  local col = math.min(pos[2], #line)
+  if pos[2] < #line then
+    vim.api.nvim_buf_set_extmark(
+      ui.buf,
+      ghost_ns,
+      pos[1] - 1,
+      col,
+      { end_col = col + 1, hl_group = group, priority = 250 }
+    )
+  else -- (an empty line, or past its end)
+    vim.api.nvim_buf_set_extmark(ui.buf, ghost_ns, pos[1] - 1, col, {
+      virt_text = { { " ", group } },
+      virt_text_pos = "overlay",
+      priority = 250,
+    })
+  end
+  if label then
+    vim.api.nvim_buf_set_extmark(ui.buf, ghost_ns, pos[1] - 1, 0, {
+      virt_text = { { "  " .. label, "KeyDojoGhostText" } },
+      virt_text_pos = "eol",
+    })
+  end
+end
+
+function M.path(lines, start, keys)
+  local gen = require("keydojo.gen")
+  local out, done = {}, ""
+  for _, st in ipairs(require("keydojo.explain").steps(keys, { merge = false })) do
+    local n, m = st[1]:match("^(%d+)([hjklwbeWBE{}])$")
+    local hops = n and tonumber(n) or 1
+    for _ = 1, hops do
+      done = done .. (n and m or st[1])
+      local _, pos = gen.play(lines, start, done)
+      local last = out[#out]
+      if not last or last[1] ~= pos[1] or last[2] ~= pos[2] then
+        out[#out + 1] = pos
+      end
+    end
+  end
+  return out
+end
+
+-- The path drawn hop by hop: the hops so far faint, the newest bright;
+-- after a pause it starts again, until you type a key.
+local function ghost_show(path, label)
+  ghost_clear()
+  if #path == 0 then
+    return
+  end
+  local i = 0
+  local from = vim.api.nvim_win_get_cursor(ui.win)
+  local tick = vim.b[ui.buf].changedtick
+  ghost_timer = vim.uv.new_timer()
+  ghost_timer:start(
+    0,
+    M.ghost_ms,
+    vim.schedule_wrap(function()
+      if not ghost_timer or not ui or ui.done or not vim.api.nvim_buf_is_valid(ui.buf) then
+        return ghost_stop()
+      end
+      -- you moved or changed something: the ghost has done its job
+      local now = vim.api.nvim_win_get_cursor(ui.win)
+      if now[1] ~= from[1] or now[2] ~= from[2] or vim.b[ui.buf].changedtick ~= tick then
+        return ghost_clear()
+      end
+      i = i + 1
+      if i > #path + 5 then -- (a pause at the end, then again)
+        i = 1
+      end
+      vim.api.nvim_buf_clear_namespace(ui.buf, ghost_ns, 0, -1)
+      local k = math.min(i, #path)
+      for j = 1, k - 1 do
+        ghost_at(path[j], "KeyDojoTrail")
+      end
+      ghost_at(path[k], "KeyDojoGhost", k == #path and label or nil)
+    end)
+  )
+end
+
 -- The target breathes: its amber fades in and out (M.breathe seconds a
 -- breath; false: still), so the eye stays on it.
 M.breathe = 1.6
@@ -242,6 +349,12 @@ local function hl()
   set("KeyDojoBad", { link = "DiagnosticError" })
   set("KeyDojoHint", { link = "DiagnosticInfo" })
   set("KeyDojoBackdrop", { bg = 0x000000 })
+  -- the hint's ghost cursor and its trail: blue, apart from the amber target
+  local blue = color("DiagnosticInfo", "fg") or 0x7aa2f7
+  set("KeyDojoGhost", { bg = blue, fg = bg, bold = true })
+  set("KeyDojoTrail", { bg = mix(blue, bg, 0.3) })
+  set("KeyDojoGhostText", { fg = blue, italic = true })
+  set("KeyDojoNow", { fg = bg, bg = blue, bold = true })
 end
 
 -- how the leader key reads: "Space h", "\h", ",h"
@@ -394,13 +507,49 @@ local function typed()
 end
 
 local function hint_text(ex, level)
+  local g = ui.guide
   if level == 1 then
-    return "hint  ", ex.hint or ""
+    return "hint  ", (ex.hint or "") .. (g and "   · watch the blue: where it takes you" or "")
   elseif level == 2 then
+    if g then
+      return "next  ", ("%s  %s   · the blue shows where it lands"):format(g.first[1], g.first[2])
+    end
     local t = M.tokens(ex.solution)
     return "starts with  ", table.concat(vim.list_slice(t, 1, math.max(1, math.floor(#t / 2)))) .. " …"
   end
-  return "answer  ", ex.solution
+  if g and g.keys ~= ex.solution then
+    return "from here  ", g.keys .. "   · the blue plays it"
+  end
+  return "answer  ", ex.solution .. (g and "   · the blue plays it" or "")
+end
+
+-- What the hint shows on the text: from where the cursor is now, the way
+-- there (the solver's, for a move; the solution, while an edit's text and
+-- cursor are as they started); the first step, or all of it with the
+-- answer, played by a ghost cursor.
+local function guide()
+  local ex = ui.ex
+  local lines = vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false)
+  local cur = vim.api.nvim_win_get_cursor(ui.win)
+  local keys
+  local untouched = ui.base
+    and vim.deep_equal(lines, ui.base)
+    and cur[1] == ui.parsed.start[1]
+    and cur[2] == ui.parsed.start[2]
+  if untouched then -- (as it started: the lesson's own way)
+    keys = ex.solution
+  elseif ex.kind == "move" and ui.parsed.target then -- (moved: the way from here)
+    keys = require("keydojo.solver").solve(lines, cur, { ui.parsed.target })
+  end
+  ui.guide = nil
+  if not keys or keys == "" then
+    return ghost_clear()
+  end
+  local steps = require("keydojo.explain").steps(keys, { merge = false })
+  ui.guide = { first = steps[1], keys = keys }
+  local show = ui.hint_level >= 3 and keys or steps[1][1]
+  local path = M.path(lines, cur, show)
+  ghost_show(path, ui.hint_level >= 3 and "← the way" or ("← " .. steps[1][1]))
 end
 
 local FOOT_TASK = function()
@@ -607,7 +756,7 @@ end
 function M.limit(par)
   return par + math.max(8, par * 2)
 end
-M.demo_ms = 600 -- between the keys of a way being shown
+M.demo_ms = 1000 -- between the steps of a way being shown
 M.dim = 60 -- how much the editor behind is dimmed (0: not at all)
 
 local demo -- (forward)
@@ -661,20 +810,33 @@ local function result_card(reason, grade, played)
     rows[#rows + 1] = steps_row("you       ", table.concat(ui.typed))
   end
   if played then
-    -- a way being played: the keys so far lit
-    local t = M.tokens(ui.demo_keys)
+    -- a way being played, step by step: the steps done, the one now (lit),
+    -- those to come; under it what the step does
+    local st = ui.demo_steps
     local yours = ui.demo_who == "yours"
-    rows[#rows + 1] = {
-      { yours and "replay    " or "watch     ", "KeyDojoDim" },
-      { table.concat(vim.list_slice(t, 1, played)), "KeyDojoKey" },
-      { table.concat(vim.list_slice(t, played + 1)), "KeyDojoDim" },
-      {
-        played < #t and "   ▶ playing"
-          or yours and "   ✓ that's how you did it"
-          or "   ✓ that's the shortest way",
-        played < #t and "KeyDojoHint" or "KeyDojoGood",
-      },
+    local row = { { yours and "replay    " or "watch     ", "KeyDojoDim" } }
+    for j, x in ipairs(st) do
+      local shown = x[2]:match("^typed '") and x[2]:sub(7) or x[1]
+      row[#row + 1] =
+        { " " .. shown .. " ", j == played and "KeyDojoNow" or j < played and "KeyDojoKey" or "KeyDojoDim" }
+    end
+    local finished = played >= #st
+    row[#row + 1] = {
+      played == 0 and "   ▶ from the start"
+        or finished and (yours and "   ✓ that's how you did it" or "   ✓ that's the shortest way")
+        or ("   step %d of %d"):format(played, #st),
+      finished and "KeyDojoGood" or "KeyDojoHint",
     }
+    rows[#rows + 1] = row
+    local now = st[played]
+    rows[#rows + 1] = now
+        and {
+          { "          " },
+          { now[2]:match("^typed '") and now[2]:sub(7) or now[1], "KeyDojoNow" },
+          { "  " .. (now[2]:match("^typed '") and "typed" or now[2]), "KeyDojoHint" },
+          { ui.demo and "" or ("      ← → step  ·  %s replay"):format(lead(yours and "p" or "s")), "KeyDojoDim" },
+        }
+      or { { "          the text as it started", "KeyDojoDim" } }
   end
   rows[#rows + 1] = steps_row("shortest  ", ex.solution)
   if ex.also then -- (other ways just as short)
@@ -698,6 +860,7 @@ local function result_card(reason, grade, played)
     act(lead("p"), "replay yours")
   end
   act(lead("s"), "watch the shortest")
+  act("← →", "step by step")
   rows[#rows + 1] = acts
   set_card(rows)
 end
@@ -727,7 +890,7 @@ local function complete(reason)
   titles(
     "keydojo · " .. ui.session.items[ui.i].topic.title,
     ex.lang or "text",
-    ("Enter next · %s again · %s stop"):format(lead("r"), lead("q"))
+    ("Enter next · ← → steps · %s again · %s stop"):format(lead("r"), lead("q"))
   )
   if reason then
     demo()
@@ -809,35 +972,80 @@ end
 -- Play the shortest way: the exercise from the start, then its keys one at
 -- a time (each step runs the keys so far on the fresh text: a key that only
 -- starts a command shows nothing until the command is whole).
-demo = function(keys, who)
-  local ex, mine = ui.ex, {}
-  ui.demo = mine
-  ui.demo_keys, ui.demo_who = keys or ex.solution, who or "shortest"
-  local t = M.tokens(ui.demo_keys)
+-- Show a way after `i` of its steps: the text from the start with those
+-- steps run, the cursor where they leave it, a trail of where it was.
+local function demo_show(i)
+  local ex, st = ui.ex, ui.demo_steps
+  ui.demo_i = i
+  ghost_clear()
+  vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
+  local trail = {}
+  for j = 0, i do
+    M.load(ex, ui.parsed, ui.buf, ui.win)
+    if j > 0 then
+      vim.fn.setreg("a", "")
+      local keys = {}
+      for x = 1, j do
+        keys[#keys + 1] = st[x][1]
+      end
+      vim.api.nvim_win_call(ui.win, function()
+        pcall(vim.cmd, "silent! normal! " .. vim.keycode(table.concat(keys)))
+      end)
+    end
+    trail[#trail + 1] = vim.api.nvim_win_get_cursor(ui.win)
+  end
+  mark()
+  for j = 1, #trail - 1 do
+    ghost_at(trail[j], "KeyDojoTrail")
+  end
+  vim.bo[ui.buf].modifiable = false
+  result_card(ui.reason, ui.grade, i)
+end
+
+demo = function(keys, who, by_hand)
+  local mine = {}
+  ui.demo = not by_hand and mine or nil
+  ui.demo_keys, ui.demo_who = keys or ui.ex.solution, who or "shortest"
+  ui.demo_steps = require("keydojo.explain").steps(ui.demo_keys, { merge = false })
   local function step(i)
     if not ui or ui.demo ~= mine or not vim.api.nvim_buf_is_valid(ui.buf) then
       return
     end
-    vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
-    M.load(ex, ui.parsed, ui.buf, ui.win)
-    mark()
-    if i > 0 then
-      vim.fn.setreg("a", "")
-      vim.api.nvim_win_call(ui.win, function()
-        pcall(vim.cmd, "silent! normal! " .. vim.keycode(table.concat(vim.list_slice(t, 1, i))))
-      end)
-    end
-    vim.bo[ui.buf].modifiable = false
-    result_card(ui.reason, ui.grade, i)
-    if i < #t then
+    demo_show(i)
+    if i < #ui.demo_steps then
       vim.defer_fn(function()
         step(i + 1)
-      end, i == 0 and M.demo_ms * 1.5 or M.demo_ms)
+      end, i == 0 and M.demo_ms * 1.2 or M.demo_ms)
     else
       ui.demo = nil
+      result_card(ui.reason, ui.grade, i)
     end
   end
-  step(0)
+  if by_hand then
+    demo_show(1)
+  else
+    step(0)
+  end
+end
+M.watch = function(who) -- (Space p / Space s after an exercise)
+  if ui and ui.done and ui.ex and not ui.card then
+    demo(who == "yours" and table.concat(ui.typed) or nil, who)
+  end
+end
+
+-- ← / → after an exercise: a step back / on (the shortest way, or the
+-- one being shown); a playing replay stops for it.
+function M.step(d)
+  if not (ui and ui.done and ui.ex and not ui.card) then
+    return false
+  end
+  if not ui.demo_steps then
+    demo(nil, "shortest", true)
+    return true
+  end
+  ui.demo = nil
+  demo_show(math.max(0, math.min(#ui.demo_steps, (ui.demo_i or 0) + d)))
+  return true
 end
 M.watch = function(who) -- (Space p / Space s after an exercise)
   if ui and ui.done and ui.ex and not ui.card then
@@ -875,7 +1083,8 @@ start_item = function()
   ui.counting = false
   vim.api.nvim_buf_clear_namespace(ui.buf, ns, 0, -1)
   vim.wo[ui.win].number, vim.wo[ui.win].relativenumber, vim.wo[ui.win].cursorline = true, true, true
-  ui.demo, ui.note = nil, nil
+  ui.demo, ui.note, ui.demo_steps, ui.demo_i, ui.guide = nil, nil, nil, nil, nil
+  ghost_clear()
   M.load(ui.ex, ui.parsed, ui.buf, ui.win)
   ui.base = vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false) -- (after its setup keys)
   mark()
@@ -909,6 +1118,7 @@ local function on_key(_, typed_key)
   -- (a mapping arrives as one event with all its keys typed: <Space>h, gcc)
   ui.keys = ui.keys + M.keycount(k)
   ui.t0 = ui.t0 or vim.uv.hrtime()
+
   ui.typed[#ui.typed + 1] = k
   -- (after the key has done its work: the count, and whether that did it)
   vim.schedule(function()
@@ -928,6 +1138,7 @@ function M.close()
   end
   vim.on_key(nil, keys_ns)
   pulse_stop()
+  ghost_clear()
   for _, w in ipairs({ ui.win, ui.info_win, ui.backdrop }) do
     if w and vim.api.nvim_win_is_valid(w) then
       vim.api.nvim_win_close(w, true)
@@ -1021,6 +1232,7 @@ function M.run(session)
         table.remove(ui.typed)
       end
       ui.hint_level = math.min(3, ui.hint_level + 1)
+      guide()
       show_task()
     end
   end
@@ -1080,6 +1292,14 @@ function M.run(session)
       fn()
       if ui then
         ui.uncount = nil
+      end
+    end)
+  end
+  -- ← / → step through a way once an exercise is done; else as always
+  for _, k in ipairs({ { "<Left>", -1 }, { "<Right>", 1 } }) do
+    map(k[1], function()
+      if not M.step(k[2]) then
+        vim.api.nvim_feedkeys(vim.keycode(k[1]), "n", false)
       end
     end)
   end

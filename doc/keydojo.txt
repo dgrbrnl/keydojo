@@ -58,8 +58,10 @@ The practice window is a normal buffer: use Neovim as always. Keys your
 config remaps (a jump plugin on s, a yank ring on p …) are Neovim's own
 there. With your leader key:
 
-  <Leader>h   a hint; again for the next step: a nudge, the first keys,
-              the answer
+  <Leader>h   a hint; again for the next step: a nudge, the first step
+              (its keys and what they do), the whole way. A blue ghost
+              cursor shows where the keys take you from where you are,
+              hop by hop (3w: three hops), until you move.
   <Leader>r   start the exercise again
   <Leader>n   skip (the shortest way is played for you)
   <Leader>q   stop
@@ -69,8 +71,11 @@ After an exercise the card shows your keys step by step in words (b back
 a word · cw change to the next word · 'slow' typed …) above the shortest
 way and why. Then:
 
-  <Leader>p   replay yours on the text from the start, key by key
+  <Leader>p   replay yours on the text from the start, step by step:
+              each step lit, what it does under it, a trail of where
+              the cursor has been
   <Leader>s   watch the shortest way the same way
+  <Left> <Right>  a step back / on, at your own pace
 
 When a session ends:
 

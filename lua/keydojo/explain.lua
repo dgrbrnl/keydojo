@@ -122,7 +122,8 @@ local function counted(n, s)
 end
 
 -- keys: a key string ("ciwslow<Esc>"). Returns { { keys, meaning }, … }.
-function M.steps(keys)
+-- opts.merge = false: every step on its own (jjjj: four), for replays.
+function M.steps(keys, opts)
   local t = vim.tbl_map(function(k) -- (<C-a> and <C-A> alike)
     return (k:gsub("^<C%-(%a)>$", function(c)
       return "<C-" .. c:upper() .. ">"
@@ -319,6 +320,9 @@ function M.steps(keys)
     else
       add(table.concat(vim.list_slice(t, start, i - 1)), "")
     end
+  end
+  if opts and opts.merge == false then
+    return out
   end
   -- the same step again and again: once, with how many times (jjjj)
   local merged = {}
