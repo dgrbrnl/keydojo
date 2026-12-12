@@ -906,6 +906,17 @@ local function steps_row(label, keys, limit)
     if st[2]:match("^typed '") then
       segs[#segs + 1] = { st[2]:sub(7), "KeyDojoKey" }
       segs[#segs + 1] = { " typed", "KeyDojoDim" }
+    elseif st[3] then
+      -- an operator and what it acts on, each with its meaning: gU uppercase + iw inside word
+      for j, part in ipairs(st[3]) do
+        if j > 1 then
+          segs[#segs + 1] = { " + ", "KeyDojoDim" }
+        end
+        segs[#segs + 1] = { part[1], "KeyDojoKey" }
+        if part[2] ~= "" then
+          segs[#segs + 1] = { " " .. part[2], "KeyDojoDim" }
+        end
+      end
     else
       segs[#segs + 1] = { st[1], "KeyDojoKey" }
       if st[2] ~= "" then
@@ -914,6 +925,20 @@ local function steps_row(label, keys, limit)
     end
   end
   return segs
+end
+
+-- the prefix keys used (g, [, ]): what they are, one row each
+local function note_rows(...)
+  local rows, seen = {}, {}
+  for _, keys in ipairs({ ... }) do
+    for _, n in ipairs(require("keydojo.explain").notes(keys)) do
+      if not seen[n[1]] then
+        seen[n[1]] = true
+        rows[#rows + 1] = { { "keys      ", "KeyDojoDim" }, { n[2], "KeyDojoHint" } }
+      end
+    end
+  end
+  return rows
 end
 
 local function result_card(reason, grade, played)
@@ -968,7 +993,7 @@ local function result_card(reason, grade, played)
         and {
           { "          " },
           { now[2]:match("^typed '") and now[2]:sub(7) or now[1], "KeyDojoNow" },
-          { "  " .. (now[2]:match("^typed '") and "typed" or now[2]), "KeyDojoHint" },
+          { "  " .. (now[2]:match("^typed '") and "typed" or require("keydojo.explain").say(now)), "KeyDojoHint" },
           { ui.demo and "" or ("      ← → step  ·  %s replay"):format(lead(yours and "p" or "s")), "KeyDojoDim" },
         }
       or { { "          the text as it started", "KeyDojoDim" } }
@@ -978,6 +1003,10 @@ local function result_card(reason, grade, played)
     rows[#rows + 1] = { { "also      ", "KeyDojoDim" }, { table.concat(ex.also, "   "), "KeyDojoKey" } }
   end
   rows[#rows + 1] = { { "why       ", "KeyDojoDim" }, { ex.why } }
+  vim.list_extend(
+    rows,
+    note_rows(reason ~= "skip" and table.concat(ui.typed) or "", ex.solution, table.concat(ex.also or {}))
+  )
   rows[#rows + 1] = {}
   local acts = {}
   local function act(k, what, main)
@@ -1065,7 +1094,9 @@ local function check()
   if not ui or ui.done or ui.card or not ui.ex then
     return
   end
-  if vim.api.nvim_get_mode().mode ~= "n" then
+  -- normal mode, or a "press Enter" moment after a message
+  local mode = vim.api.nvim_get_mode().mode
+  if mode ~= "n" and not mode:match("^r") then
     return
   end
   if M.reached(ui.ex, ui.parsed, ui.buf, ui.win) then
@@ -1240,7 +1271,7 @@ function M.watch_card(i)
       and {
         { "          " },
         { now[2]:match("^typed '") and now[2]:sub(7) or now[1], "KeyDojoNow" },
-        { "  " .. (now[2]:match("^typed '") and "typed" or now[2]), "KeyDojoHint" },
+        { "  " .. (now[2]:match("^typed '") and "typed" or require("keydojo.explain").say(now)), "KeyDojoHint" },
       }
     or { { "          the text as it starts", "KeyDojoDim" } }
   rows[#rows + 1] = { { "why       ", "KeyDojoDim" }, { ui.ex.why } }
@@ -1373,6 +1404,9 @@ function M.close()
   pulse_stop()
   ghost_clear()
   clock_stop()
+  if ui.report then -- ('report' back as it was)
+    vim.o.report = ui.report
+  end
   for _, w in ipairs({ ui.win, ui.info_win, ui.backdrop }) do
     if w and vim.api.nvim_win_is_valid(w) then
       vim.api.nvim_win_close(w, true)
@@ -1388,6 +1422,8 @@ function M.run(session)
   session.results = session.results or {}
   session.grades = session.grades or {}
   ui = { session = session, i = 1, typed = {}, keys = 0, hint_level = 0 }
+  -- no "3 fewer lines" messages while practising: they stop for Enter
+  ui.report, vim.o.report = vim.o.report, 9999
   -- the editor behind, dimmed: less to look at
   if M.dim and M.dim > 0 then
     local bbuf = vim.api.nvim_create_buf(false, true)

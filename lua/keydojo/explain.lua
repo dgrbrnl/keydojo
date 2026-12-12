@@ -121,6 +121,42 @@ local function counted(n, s)
   return n ~= "" and (n .. "× " .. s) or s
 end
 
+-- What a prefix key does, for steps that start with one.
+M.prefixes = {
+  g = "g starts a second set of keys: gU uppercase · gu lowercase · g~ flip case · gg first line · "
+    .. "ge end of the last word · gv last selection · gi last insert · gJ join · gc comment",
+  ["["] = "[ looks back for what you are inside: [{ the {  · [( the (  · [m the method's start",
+  ["]"] = "] looks forward: ]} the }  · ]) the )  · ]m the next method",
+}
+
+-- A step in words, its parts shown: "gU uppercase + iw inside word".
+function M.say(st)
+  if not st[3] then
+    return st[2]
+  end
+  return table.concat(
+    vim.tbl_map(function(p)
+      return p[1] .. " " .. p[2]
+    end, st[3]),
+    " + "
+  )
+end
+
+-- The notes for the prefixes in a key string's steps (once each).
+function M.notes(keys)
+  local seen, out = {}, {}
+  for _, st in ipairs(M.steps(keys, { merge = false })) do
+    for _, part in ipairs(st[3] or { { st[1] } }) do
+      local p = part[1]:gsub("^%d+", ""):gsub('^"%w', ""):sub(1, 1)
+      if M.prefixes[p] and #part[1]:gsub("^%d+", "") > 1 and not seen[p] then
+        seen[p] = true
+        out[#out + 1] = { p, M.prefixes[p] }
+      end
+    end
+  end
+  return out
+end
+
 -- keys: a key string ("ciwslow<Esc>"). Returns { { keys, meaning }, … }.
 -- opts.merge = false: every step on its own (jjjj: four), for replays.
 function M.steps(keys, opts)
@@ -138,16 +174,16 @@ function M.steps(keys, opts)
     i = i + 1
     return t[i - 1]
   end
-  local function add(k, m)
-    out[#out + 1] = { k, m }
+  local function add(k, m, parts)
+    out[#out + 1] = { k, m, parts }
   end
   -- text typed in insert mode, until <Esc>
-  local function typed_text(prefix, meaning)
+  local function typed_text(prefix, meaning, parts)
     local text = {}
     while peek() and peek() ~= "<Esc>" do
       text[#text + 1] = take()
     end
-    add(prefix, meaning)
+    add(prefix, meaning, parts)
     if #text > 0 then
       local s = table.concat(text):gsub("<Space>", " "):gsub("<lt>", "<")
       add(table.concat(text), ("typed '%s'"):format(s))
@@ -169,7 +205,8 @@ function M.steps(keys, opts)
     end
     if (k == "i" or k == "a") and peek() and object_what[peek()] then
       local o = take()
-      return n .. k .. o, (k == "i" and "inside " or "around ") .. object_what[o]
+      return n .. k .. o,
+        (k == "i" and "inside " or "around ") .. object_what[o] .. (n ~= "" and (", " .. n .. " pairs out") or "")
     end
     if k:match("^[fFtT]$") and peek() then
       local c = take()
@@ -255,10 +292,12 @@ function M.steps(keys, opts)
         end
       else
         local tk, tw = target()
+        -- (its parts: the operator, then what it acts on)
+        local parts = { { pre .. k, operator[k] .. regsay }, { tk, tw or "" } }
         if k == "c" then
-          typed_text(pre .. k .. tk, ("change %s"):format(tw or "") .. regsay)
+          typed_text(pre .. k .. tk, ("change %s"):format(tw or "") .. regsay, parts)
         else
-          add(pre .. k .. tk, ("%s %s"):format(operator[k], tw or "") .. regsay)
+          add(pre .. k .. tk, ("%s %s"):format(operator[k], tw or "") .. regsay, parts)
         end
       end
     elseif insert[k] then
@@ -333,11 +372,11 @@ function M.steps(keys, opts)
       last[1] = last[1] .. st[1]
       last[2] = ("%s, %d times"):format(last.say, last.n)
     else
-      merged[#merged + 1] = { st[1], st[2], key = st[1], say = st[2], n = 1 }
+      merged[#merged + 1] = { st[1], st[2], st[3], key = st[1], say = st[2], n = 1 }
     end
   end
   return vim.tbl_map(function(m)
-    return { m[1], m[2] }
+    return { m[1], m[2], m.n == 1 and m[3] or nil }
   end, merged)
 end
 

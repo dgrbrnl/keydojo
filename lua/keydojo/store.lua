@@ -66,7 +66,8 @@ function M.record(id, grade, keys, par, ms)
   local d = M.load()
   local gen = id:match("^gen:") ~= nil
   local e = (not gen and d.exercises[id]) or { box = 0, attempts = 0 }
-  e.attempts = e.attempts + 1
+  e.box = e.box or 0 -- (an entry written by hand or by an older version)
+  e.attempts = (e.attempts or 0) + 1
   if grade == "perfect" then
     e.box = math.min(5, e.box + 2)
   elseif grade == "good" then

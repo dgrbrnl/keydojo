@@ -652,6 +652,18 @@ lib.run(function()
     said("ciwslow<Esc>") .. "\n" .. said("viwU")
   )
 
+  -- an operator's parts, and what a prefix key is
+  local gs = explain.steps("gUiw")[1]
+  local gnotes = explain.notes("gUiw")
+  lib.check(
+    "gUiw: gU uppercase + iw inside word; g explained",
+    explain.say(gs) == "gU uppercase + iw inside word"
+      and gnotes[1]
+      and gnotes[1][1] == "g"
+      and gnotes[1][2]:find("second set of keys", 1, true) ~= nil,
+    vim.inspect({ gs, gnotes })
+  )
+
   -- after an exercise: yours explained, replayed (Space p), the editor dimmed
   vim.g.mapleader = " "
   local tw, exw = session.find("objects.ciw")
@@ -665,7 +677,7 @@ lib.run(function()
     return ui.done
   end, 10)
   info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
-  local explained = info:find("b back a word", 1, true) and info:find("cw change to the next word", 1, true)
+  local explained = info:find("b back a word", 1, true) and info:find("c change + w to the next word", 1, true)
   vim.api.nvim_feedkeys("p", "tx", false)
   vim.wait(400, function()
     return not ui.demo
