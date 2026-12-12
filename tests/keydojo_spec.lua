@@ -120,6 +120,46 @@ lib.run(function()
   end, 10)
   lib.check("with the hint: good at best", ui.session.results[1].grade == "good" and ui.session.results[1].keys == 2)
   engine.close()
+  -- the leader keys: a Mac sends brightness / media for F1-F10 without fn
+  vim.g.mapleader = " "
+  ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
+  vim.wait(20)
+  vim.api.nvim_feedkeys("w", "tx", false)
+  vim.api.nvim_feedkeys(" h", "tx", false)
+  vim.wait(20)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  lib.check(
+    "Space h: the hint, its keys not counted; the card names Space keys",
+    ui.hint_shown and ui.keys == 1 and info:find("Space h hint", 1, true) ~= nil,
+    vim.inspect({ keys = ui.keys, hint = ui.hint_shown, info = info })
+  )
+  vim.api.nvim_feedkeys(" r", "tx", false)
+  vim.wait(20)
+  lib.check(
+    "Space r: again from the start",
+    ui.keys == 0 and not ui.hint_shown and vim.api.nvim_win_get_cursor(ui.win)[2] == 0
+  )
+  vim.api.nvim_feedkeys(" n", "tx", false)
+  vim.wait(50)
+  lib.check("Space n: skipped", ui.done and ui.session.results[#ui.session.results].grade == "missed")
+  vim.api.nvim_feedkeys(" q", "tx", false)
+  vim.wait(50)
+  lib.check("Space q: closed", engine.state() == nil)
+  vim.g.mapleader = nil
+
+  -- the target is marked apart from the cursor
+  ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
+  vim.wait(20)
+  local marks = vim.api.nvim_buf_get_extmarks(ui.buf, -1, 0, -1, { details = true })
+  local tgt = marks[1] and marks[1][4]
+  local thl = vim.api.nvim_get_hl(0, { name = "KeyDojoTarget" })
+  lib.check(
+    "target: own colour (not a link) and a ▲ under it",
+    tgt and tgt.hl_group == "KeyDojoTarget" and thl.bg ~= nil and not thl.link and tgt.virt_lines ~= nil,
+    vim.inspect({ tgt, thl })
+  )
+  engine.close()
+
   ui = engine.run({ items = { { topic = t1, ex = ex1 } } })
   vim.wait(20)
   vim.api.nvim_feedkeys(vim.keycode("<F3>"), "tx", false)

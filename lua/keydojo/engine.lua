@@ -3,7 +3,9 @@
 -- it the shortest way and why) and the practice buffer under it, where you
 -- use Neovim as always. The result is checked, not the keys: any way that
 -- gets there counts. Keys while practising:
---   F1 hint · F2 start the exercise again · F3 skip · F10 stop
+--   <Leader>h hint · <Leader>r start the exercise again · <Leader>n skip ·
+--   <Leader>q stop (F1 F2 F3 F10 too, where the keyboard sends them: on a
+--   Mac they are brightness and media keys unless fn is held)
 --   after one is done: Enter next
 local store = require("keydojo.store")
 local M = {}
@@ -106,8 +108,18 @@ local ns = vim.api.nvim_create_namespace("keydojo")
 local keys_ns = vim.api.nvim_create_namespace("keydojo_keys")
 local ui -- { info_buf, info_win, buf, win, session, i, ex, parsed, keys, hinted, done, card }
 
+-- The target in its own colour (warning orange, from the colour scheme), not
+-- one a cursor may have: IncSearch is often the cursor's colour.
+local function color(group, attr)
+  local h = vim.api.nvim_get_hl(0, { name = group, link = false })
+  return h[attr]
+end
 local function hl()
-  vim.api.nvim_set_hl(0, "KeyDojoTarget", { default = true, link = "IncSearch" })
+  local orange = color("DiagnosticWarn", "fg") or 0xff9e3b
+  local bg = color("Normal", "bg") or 0x000000
+  vim.api.nvim_set_hl(0, "KeyDojoTarget", { default = true, bg = orange, fg = bg, bold = true })
+  vim.api.nvim_set_hl(0, "KeyDojoTargetLine", { default = true, underline = true, sp = orange, bold = true })
+  vim.api.nvim_set_hl(0, "KeyDojoMark", { default = true, fg = orange, bold = true })
   vim.api.nvim_set_hl(0, "KeyDojoKey", { default = true, link = "Special" })
 end
 
@@ -154,19 +166,43 @@ local function header()
   }
 end
 
+-- how the leader key reads: "Space h", "\\h", ",h"
+local function lead(k)
+  local l = vim.g.mapleader or "\\"
+  return (l == " " and "Space " or l) .. k
+end
+M.lead = lead
+
 local function show_task()
   local ex = ui.ex
-  set_info({
-    header(),
-    { { "  " .. ex.goal, "Normal" } },
+  local rows = { header(), { { "  " .. ex.goal, "Normal" } } }
+  if ex.kind == "edit" then
+    for i, l in ipairs(ui.parsed.expected) do
+      rows[#rows + 1] = { { i == 1 and "  want  " or "        ", "Comment" }, { l, "KeyDojoMark" } }
+    end
+  else
+    rows[#rows + 1] = {
+      { "  you: ", "Comment" },
+      { "the cursor", "Cursor" },
+      { "   go to: ", "Comment" },
+      { " target ", "KeyDojoTarget" },
+    }
+  end
+  vim.list_extend(rows, {
     {
       { "  keys ", "Comment" },
       { tostring(ui.keys), ui.keys > M.par(ex) and "DiagnosticWarn" or "DiagnosticOk" },
       { ("   par %d"):format(M.par(ex)), "Comment" },
       { ui.hint_shown and ("   hint: " .. (ex.hint or "")) or "", "DiagnosticInfo" },
     },
-    { { "  F1 hint · F2 again · F3 skip · F10 stop", "Comment" } },
+    {
+      {
+        ("  %s hint · %s again · %s skip · %s stop"):format(lead("h"), lead("r"), lead("n"), lead("q")),
+        "Comment",
+      },
+    },
   })
+  set_info(rows)
 end
 
 local function lesson_card(topic)
@@ -179,7 +215,7 @@ local function lesson_card(topic)
     rows[#rows + 1] = { { ("  %-16s"):format(k[1]), "KeyDojoKey" }, { k[2], "Comment" } }
   end
   rows[#rows + 1] = { { "" } }
-  rows[#rows + 1] = { { "  Enter start · F10 stop", "Comment" } }
+  rows[#rows + 1] = { { "  Enter start · " .. lead("q") .. " stop", "Comment" } }
   return rows
 end
 
@@ -240,7 +276,7 @@ local function complete(skipped)
     result,
     { { "  shortest: ", "Comment" }, { ex.solution, "KeyDojoKey" } },
     { { "  " .. ex.why } },
-    { { "  Enter next · F2 try again", "Comment" } },
+    { { "  Enter next · " .. lead("r") .. " try again", "Comment" } },
   })
 end
 
@@ -283,9 +319,22 @@ start_item = function()
     local t = ui.parsed.target
     local line = vim.api.nvim_buf_get_lines(ui.buf, t[1] - 1, t[1], false)[1] or ""
     if ui.ex.check == "row" or #line == 0 then
-      vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, 0, { line_hl_group = "KeyDojoTarget" })
+      -- a whole line: underlined, marked at the end
+      vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, 0, {
+        line_hl_group = "KeyDojoTargetLine",
+        virt_text = { { "  ◀ target line", "KeyDojoMark" } },
+        virt_text_pos = "eol",
+      })
     else
-      vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, t[2], { end_col = t[2] + 1, hl_group = "KeyDojoTarget" })
+      -- one character: its own colour, an arrow under it
+      vim.api.nvim_buf_set_extmark(ui.buf, ns, t[1] - 1, t[2], {
+        end_col = t[2] + 1,
+        hl_group = "KeyDojoTarget",
+        priority = 200,
+        virt_lines = {
+          { { string.rep(" ", vim.fn.strdisplaywidth(line:sub(1, t[2]))) .. "▲ target", "KeyDojoMark" } },
+        },
+      })
     end
   end
   show_task()
@@ -311,7 +360,8 @@ local function on_key(key, typed)
   if k == "" or control[k] or k:match("^<.*Mouse") or k:match("^<Scroll") then
     return
   end
-  ui.keys = ui.keys + 1
+  -- (a mapping arrives as one event with all its keys typed: <Space>h, gcc)
+  ui.keys = ui.keys + M.keycount(k)
   -- (after the key has done its work: the count, and whether that did it)
   vim.schedule(function()
     if ui and not ui.done and not ui.card then
@@ -389,22 +439,39 @@ function M.run(session)
   local function map(lhs, fn)
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true })
   end
-  map("<F1>", function()
-    if ui and ui.ex and not ui.done then
+  local function hint()
+    if ui and ui.ex and not ui.done and not ui.card then
+      ui.keys = math.max(0, ui.keys - (ui.uncount or 0))
       ui.hint_shown = true
       show_task()
     end
-  end)
-  map("<F2>", function()
-    if ui and ui.ex and not ui.card then
+  end
+  local function again()
+    if ui and ui.ex and ui.card ~= "end" then
+      ui.card = nil
       start_item()
     end
-  end)
-  map("<F3>", function()
+  end
+  local function skip()
     if ui and ui.ex and not ui.done and not ui.card then
       complete(true)
     end
-  end)
+  end
+  -- the leader keys (not counted: the hint takes its two keys back)
+  for k, fn in pairs({ h = hint, r = again, n = skip, q = M.close }) do
+    map("<Leader>" .. k, function()
+      if ui then
+        ui.uncount = 2
+      end
+      fn()
+      if ui then
+        ui.uncount = nil
+      end
+    end)
+  end
+  map("<F1>", hint)
+  map("<F2>", again)
+  map("<F3>", skip)
   map("<F10>", M.close)
   -- Enter: start after a lesson card, next after a finished exercise; while
   -- practising it is a normal Enter (a search, a :command)

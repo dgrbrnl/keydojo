@@ -32,9 +32,13 @@ and spaced repetition so what you learn stays.
 | `:KeyDojoReview` | everything due |
 | `:KeyDojoStats` | your progress |
 
-While practising: **F1** hint (the best you can then get is ★★☆), **F2** start
-the exercise again, **F3** skip, **F10** stop; **Enter** for the next one when
-an exercise is done, or to start after a lesson card.
+While practising (with your leader key): **Space h** hint (the best you can
+then get is ★★☆), **Space r** start the exercise again, **Space n** skip,
+**Space q** stop; **Enter** for the next one when an exercise is done, or to
+start after a lesson card. F1, F2, F3 and F10 do the same where the keyboard
+sends them (on a Mac they are brightness and media keys unless fn is held).
+These keys are not counted. The target has its own colour and a ▲ under it,
+so it never looks like the cursor; edit exercises show the text you want.
 
 ```lua
 -- lazy.nvim
