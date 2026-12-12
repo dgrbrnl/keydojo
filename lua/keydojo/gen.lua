@@ -326,6 +326,92 @@ local edits = {
       hint = "get inside the parentheses, then di(",
     }
   end,
+  function(lines, maxcol) -- ci": a string's text
+    local found = {}
+    for r, l in ipairs(lines) do
+      for q, inner in l:gmatch('()"([^"]+)"') do
+        if q < maxcol and #inner >= 2 then
+          found[#found + 1] = { r, q - 1, inner }
+        end
+      end
+    end
+    if #found == 0 then
+      return nil
+    end
+    local f = found[rand(#found)]
+    local r, open, inner = f[1], f[2], f[3]
+    local new = new_names[rand(#new_names)]
+    local targets = {}
+    for c = open, open + #inner + 1 do
+      targets[#targets + 1] = { r, c }
+    end
+    local expected = vim.deepcopy(lines)
+    expected[r] = lines[r]:sub(1, open + 1) .. new .. lines[r]:sub(open + #inner + 2)
+    return {
+      targets = targets,
+      tail = 'ci"' .. new .. "<Esc>",
+      expected = expected,
+      goal = ("Make the marked string '%s'"):format(new),
+      mark = { r, open + 1, open + 1 + #inner },
+      why_tail = 'ci" changes what is inside the quotes',
+      hint = 'get into the string, then ci"',
+    }
+  end,
+  function(lines) -- yyp: duplicate a line
+    local rows = {}
+    for r, l in ipairs(lines) do
+      if l:match("%S") then
+        rows[#rows + 1] = r
+      end
+    end
+    local r = rows[rand(#rows)]
+    local targets = {}
+    for c = 0, math.max(0, #lines[r] - 1) do
+      targets[#targets + 1] = { r, c }
+    end
+    local expected = vim.deepcopy(lines)
+    table.insert(expected, r + 1, lines[r])
+    return {
+      targets = targets,
+      tail = "yyp",
+      expected = expected,
+      goal = "Duplicate the marked line",
+      mark = { r },
+      why_tail = "yy copies the line, p puts it below",
+      hint = "get to the line, then yyp",
+    }
+  end,
+  function(lines, maxcol) -- swap two arguments
+    local found = {}
+    for r, l in ipairs(lines) do
+      for s0, a, b in l:gmatch("()%(([%w_%.]+), ([%w_%.]+)%)") do
+        if s0 < maxcol and a ~= b then
+          found[#found + 1] = { r, s0 - 1, a, b }
+        end
+      end
+    end
+    if #found == 0 then
+      return nil
+    end
+    local f = found[rand(#found)]
+    local r, open, a, b = f[1], f[2], f[3], f[4]
+    local inner = a .. ", " .. b
+    local targets = {}
+    for c = open, open + #inner + 1 do
+      targets[#targets + 1] = { r, c }
+    end
+    local expected = vim.deepcopy(lines)
+    expected[r] = lines[r]:sub(1, open + 1) .. b .. ", " .. a .. lines[r]:sub(open + #inner + 2)
+    return {
+      targets = targets,
+      tail = "ci(" .. b .. ", " .. a .. "<Esc>",
+      expected = expected,
+      goal = ("Swap the marked arguments: (%s, %s)"):format(b, a),
+      mark = { r, open + 1, open + 1 + #inner },
+      why_tail = "ci( retypes what is inside the parentheses",
+      hint = "get inside the parentheses, then ci(",
+    }
+  end,
   function(lines, maxcol) -- D
     local all = positions(lines, maxcol)
     local t = all[rand(#all)]

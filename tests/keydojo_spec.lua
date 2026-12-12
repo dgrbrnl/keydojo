@@ -37,7 +37,7 @@ lib.run(function()
     end
   end
   lib.check(("%d topics, %d exercises, all well formed"):format(#lessons, n_ex), #bad == 0, vim.inspect(bad))
-  lib.check("28 topics, 130+ exercises", #lessons == 28 and n_ex >= 130, n_ex)
+  lib.check("29 topics, 135+ exercises", #lessons == 29 and n_ex >= 135, n_ex)
   local code_n, langs_ok = 0, true
   for _, t in ipairs(lessons) do
     if t.id:match("^code_") then
@@ -726,6 +726,180 @@ lib.run(function()
   engine.close()
   engine.demo_ms = 600
   vim.g.mapleader = nil
+
+  -- key families: what a way uses, what yours left out, the weakest
+  local kf = require("keydojo.keys")
+  local fam = kf.of("4j")
+  local miss = kf.missed("4j", "jjjj")
+  lib.check(
+    "families: 4j is a count; jjjj missed it; ciw is an operator + object",
+    fam.counts and miss.counts == "4j" and kf.of("ciwx<Esc>").objects and kf.of("ciwx<Esc>").operators,
+    vim.inspect({ fam, miss })
+  )
+  vim.fn.delete(vim.g.keydojo_file)
+  store.reset_cache()
+  for _ = 1, 3 do
+    kf.note("4j", "jjjj", true)
+    kf.note("f(", "f(", false)
+  end
+  local weak = kf.weakest(2)
+  lib.check(
+    "weakest keys: counts missed 3 of 3",
+    weak[1] and weak[1][1] == "counts" and weak[1][2] == 1,
+    vim.inspect(weak)
+  )
+  local kd_items = session.drill_keys()
+  local all_counts = #kd_items > 0
+  for _, it in ipairs(kd_items) do
+    all_counts = all_counts and kf.of(it.ex.solution).counts == true
+  end
+  lib.check(":KeyDojoDrill keys: exercises that use counts", all_counts, #kd_items)
+
+  -- the result says which keys you left out
+  local tcd, excd = session.find("counts.down")
+  store.load().intro[tcd.id] = true
+  ui = engine.run({ items = { { topic = tcd, ex = excd } } })
+  vim.wait(20)
+  vim.api.nvim_feedkeys("jjjj", "tx", false)
+  vim.wait(400, function()
+    return ui.done
+  end, 10)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  lib.check("result: 'missed  counts: 4j'", info:find("missed    counts: 4j", 1, true) ~= nil, info)
+  engine.close()
+
+  -- the clock follows your best time
+  store.record("counts.down", "perfect", 2, 2, 1000)
+  lib.check(
+    "adaptive clock: best 1.0 s → 3 s; no best → 5 s",
+    engine.time_limit(2, excd) == 3 and engine.time_limit(2, { id = "none" }) == 5,
+    engine.time_limit(2, excd)
+  )
+
+  -- pause: Space p stops the clock
+  engine.timer = true
+  vim.g.mapleader = " "
+  ui = engine.run({ items = { { topic = tcd, ex = excd } } })
+  vim.wait(20)
+  vim.api.nvim_feedkeys(" p", "tx", false)
+  vim.wait(20)
+  local paused_left = ui.paused
+  vim.wait(300)
+  info = table.concat(vim.api.nvim_buf_get_lines(ui.info_buf, 0, -1, false), "\n")
+  vim.api.nvim_feedkeys(" p", "tx", false)
+  vim.wait(20)
+  lib.check(
+    "pause: the clock stops, then goes on",
+    paused_left and info:find("paused", 1, true) and not ui.paused and not ui.done,
+    info
+  )
+  engine.close()
+  engine.timer = false
+  vim.g.mapleader = nil
+
+  -- placement: the topics you do well count as learned
+  vim.fn.delete(vim.g.keydojo_file)
+  store.reset_cache()
+  local place = session.placement()
+  lib.check("placement: one exercise a topic", #place == #lessons and place[1].nocard)
+  local placed = session.place({ { id = lessons[1].exercises[#lessons[1].exercises].id, grade = "perfect" } })
+  lib.check(
+    "placed: topic 1 learned, you go on with topic 2",
+    placed == 1 and session.learned(lessons[1]) and session.current() == lessons[2]
+  )
+  ui = engine.run({ items = session.placement(), kind = "placement" })
+  vim.wait(20)
+  lib.check("placement: no watching first, no lesson card", ui.card == nil and ui.counting)
+  engine.close()
+
+  -- sprint: fresh ones back to back until the time is up, the best kept
+  local kd2 = require("keydojo")
+  kd2.sprint_seconds = 1
+  engine.sprint_pause = 10
+  kd2.sprint()
+  ui = engine.state()
+  local solved = 0
+  for _ = 1, 3 do
+    vim.wait(30)
+    if engine.state() and engine.state().ex and not engine.state().done then
+      vim.api.nvim_feedkeys(vim.keycode(engine.state().ex.solution), "tx", false)
+      solved = solved + 1
+    end
+    vim.wait(100)
+  end
+  vim.wait(1500, function()
+    return engine.state() and engine.state().card == "end"
+  end, 20)
+  info = table.concat(vim.api.nvim_buf_get_lines(engine.state().info_buf, 0, -1, false), "\n")
+  lib.check(
+    "sprint: one after another, then the score and the best",
+    solved >= 2 and info:find("Sprint:", 1, true) and (store.load().sprint or {}).best >= 1,
+    info
+  )
+  engine.close()
+  kd2.sprint_seconds, engine.sprint_pause = 60, 350
+
+  -- usage in real editing: families counted per day, runs of j too
+  local usage = require("keydojo.usage")
+  local ub = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(ub)
+  vim.api.nvim_buf_set_lines(ub, 0, -1, false, { "one two three", "x", "y", "z", "w", "v" })
+  usage.start()
+  vim.api.nvim_feedkeys("jjjjk2wdiw", "tx", false)
+  usage.flush()
+  usage.stop()
+  local wk = usage.window(1)
+  lib.check(
+    "usage: counts, objects and a j run from real typing",
+    wk.counts == 1 and wk.objects == 1 and wk.runs == 1,
+    vim.inspect(wk)
+  )
+  vim.api.nvim_buf_delete(ub, { force = true })
+
+  -- your own key bindings: type the keys of a description
+  vim.g.mapleader = " "
+  vim.keymap.set("n", "<Leader>xq", "<Nop>", { desc = "Quiz me" })
+  local maps = require("keydojo.maps")
+  local found = false
+  for _, b in ipairs(maps.bindings()) do
+    found = found or (b.lhs == "<Space>xq" and b.desc == "Quiz me")
+  end
+  vim.api.nvim_feedkeys(" xq" .. vim.keycode("<CR>"), "t", false)
+  local r1 = maps.quiz({ { lhs = "<Space>xq", desc = "Quiz me", id = "map:<Space>xq" } })
+  vim.api.nvim_feedkeys(" xz" .. vim.keycode("<CR>"), "t", false)
+  local r2 = maps.quiz({ { lhs = "<Space>xq", desc = "Quiz me", id = "map:<Space>xq" } })
+  lib.check(
+    "maps: your leader mappings; right keys right, wrong keys wrong",
+    found and r1 == 1 and r2 == 0 and store.get("map:<Space>xq") ~= nil
+  )
+  vim.keymap.del("n", "<Leader>xq")
+  vim.g.mapleader = nil
+
+  -- the windows lab: every task done with its shortest way
+  local lab = require("keydojo.lab")
+  local st = lab.start()
+  local bad_lab = {}
+  for i, t in ipairs(lab.tasks) do
+    vim.api.nvim_feedkeys(vim.keycode(t.solution), "tx", false)
+    vim.wait(600, function()
+      return st.done
+    end, 20)
+    if not st.done or st.grades[i] ~= "perfect" then
+      bad_lab[#bad_lab + 1] = t.id .. " keys " .. st.keys .. " typed " .. table.concat(st.typed)
+    end
+    if i < #lab.tasks then
+      vim.api.nvim_feedkeys(vim.keycode("<CR>"), "tx", false)
+      vim.wait(30)
+    end
+  end
+  local card_ok = vim.api.nvim_win_is_valid(st.card)
+  lab.close()
+  lib.check("lab: its card stays through every task", card_ok)
+  lib.check(
+    ("lab: all %d tasks, each at par"):format(#lab.tasks),
+    #bad_lab == 0 and #vim.api.nvim_list_tabpages() == 1,
+    vim.inspect(bad_lab)
+  )
 
   -- the daily reminder: once, only before practising today
   vim.fn.delete(vim.g.keydojo_file)

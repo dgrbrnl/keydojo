@@ -843,4 +843,6 @@ vim.list_extend(lessons, require("keydojo.lessons_code"))
 vim.list_extend(lessons, require("keydojo.lessons_more"))
 -- the advanced track
 vim.list_extend(lessons, require("keydojo.lessons_advanced"))
+-- katas: several commands in a row
+vim.list_extend(lessons, require("keydojo.lessons_katas"))
 return lessons

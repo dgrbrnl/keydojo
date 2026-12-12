@@ -10,6 +10,9 @@ function M.setup(opts)
   end
   local s = require("keydojo.session")
   s.daily_size = opts.daily_size or s.daily_size
+  if opts.track then -- (count the key families you use in real editing)
+    require("keydojo.usage").start()
+  end
   for _, k in ipairs({ "timer", "watch_first" }) do -- (true / false)
     if opts[k] ~= nil then
       require("keydojo.engine")[k] = opts[k]
@@ -55,10 +58,56 @@ function M.remind()
   end
 end
 
--- :KeyDojo — today's session: reviews due, then the topic you are on.
-function M.daily()
-  local items = require("keydojo.session").daily()
-  require("keydojo.engine").run({ items = items })
+-- :KeyDojo [minutes] — today's session: reviews due, then the topic you
+-- are on, then fresh ones; 5, 10 (the default) or 15 minutes.
+function M.daily(minutes)
+  local size = ({ ["5"] = 6, ["10"] = 10, ["15"] = 15 })[tostring(minutes or "")]
+  local items = require("keydojo.session").daily(size)
+  require("keydojo.engine").run({ items = items, kind = "daily" })
+end
+
+-- :KeyDojoPlace — a placement test: one exercise a topic; the ones you do
+-- well count as learned, so you start where you are.
+function M.placement()
+  local session = require("keydojo.session")
+  require("keydojo.engine").run({
+    items = session.placement(),
+    kind = "placement",
+    on_done = function(results)
+      local n = session.place(results)
+      local cur = session.current()
+      return ("Placed: %d topics learned · you go on with %s"):format(n, cur and cur.title or "drills")
+    end,
+  })
+end
+
+-- :KeyDojoSprint — 60 seconds of fresh exercises, one after another; how
+-- many ★★★ you get (your best is kept).
+M.sprint_seconds = 60
+function M.sprint()
+  local store = require("keydojo.store")
+  require("keydojo.engine").run({
+    items = require("keydojo.gen").fresh(80),
+    kind = "sprint",
+    deadline = vim.uv.hrtime() + M.sprint_seconds * 1e9,
+    on_done = function(results)
+      local n = 0
+      for _, r in ipairs(results) do
+        n = n + (r.grade == "perfect" and 1 or 0)
+      end
+      local d = store.load()
+      d.sprint = d.sprint or { best = 0 }
+      local best = n > d.sprint.best
+      d.sprint.best = math.max(d.sprint.best, n)
+      d.sprint.last = n
+      store.save()
+      return ("Sprint: %d ★★★ in %d s%s"):format(
+        n,
+        M.sprint_seconds,
+        best and " — a new best!" or (" · best " .. d.sprint.best)
+      )
+    end,
+  })
 end
 
 -- :KeyDojoTopic [id] — one topic (a menu without an id).
@@ -92,8 +141,16 @@ end
 
 -- :KeyDojoDrill [code] — more practice: what you know least.
 function M.drill(kind)
-  local items = require("keydojo.session").drill(kind ~= "" and kind or nil)
-  require("keydojo.engine").run({ items = items })
+  local session = require("keydojo.session")
+  if kind == "keys" then -- (the key families you miss most)
+    local items, weak = session.drill_keys()
+    if #items == 0 then
+      return vim.notify("keydojo: no weak keys yet — practise a few days first", vim.log.levels.INFO)
+    end
+    return require("keydojo.engine").run({ items = items, kind = "drill" })
+  end
+  local items = session.drill(kind ~= "" and kind or nil)
+  require("keydojo.engine").run({ items = items, kind = "drill" })
 end
 
 -- :KeyDojoHere — practise on the file you are in (the lines around the

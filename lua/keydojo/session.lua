@@ -78,8 +78,9 @@ function M.due()
   return out
 end
 
-function M.daily()
-  local size = M.daily_size - M.daily_fresh
+-- size: how many (5 minutes ≈ 6, 10 ≈ 10, 15 ≈ 15)
+function M.daily(size)
+  size = (size or M.daily_size) - M.daily_fresh
   local items = vim.list_slice(M.due(), 1, M.daily_reviews)
   local taken = {}
   for _, it in ipairs(items) do
@@ -184,6 +185,75 @@ function M.flag(kind)
   end
   store.save()
   return n
+end
+
+-- A placement test: one exercise from each topic (its last, the hardest);
+-- the topics you do with ★★★ or ★★☆ count as learned (never lowered).
+function M.placement()
+  local items = {}
+  for _, t in ipairs(lessons) do
+    items[#items + 1] = { topic = t, ex = t.exercises[#t.exercises], review = true, nocard = true }
+  end
+  return items
+end
+
+function M.place(results)
+  local placed, topics = 0, {}
+  for _, r in ipairs(results) do
+    if r.grade == "perfect" or r.grade == "good" then
+      local t = M.find(r.id)
+      if t and not topics[t.id] then
+        topics[t.id] = true
+        placed = placed + 1
+        store.load().intro[t.id] = true
+        for _, ex in ipairs(t.exercises) do
+          local e = store.get(ex.id)
+          if not (e and e.box >= store.mastered) then
+            local d = store.load()
+            d.exercises[ex.id] = vim.tbl_extend("force", e or { attempts = 0 }, {
+              box = store.mastered,
+              due = store.today(store.intervals[store.mastered]),
+              last = store.today(),
+              placed = true,
+            })
+          end
+        end
+      end
+    end
+  end
+  store.save()
+  return placed
+end
+
+-- Drill the key families you miss most: exercises whose shortest way uses
+-- them, the ones you know least first.
+function M.drill_keys()
+  local weak = require("keydojo.keys").weakest(3)
+  local want = {}
+  for _, w in ipairs(weak) do
+    want[w[1]] = true
+  end
+  local pool = {}
+  for _, t in ipairs(lessons) do
+    for _, ex in ipairs(t.exercises) do
+      local uses = require("keydojo.keys").of(ex.solution)
+      local hit = false
+      for f in pairs(want) do
+        hit = hit or uses[f] == true
+      end
+      if hit then
+        local e = store.get(ex.id)
+        pool[#pool + 1] = { topic = t, ex = ex, review = e ~= nil, box = e and e.box or 0, r = math.random() }
+      end
+    end
+  end
+  table.sort(pool, function(a, b)
+    if a.box ~= b.box then
+      return a.box < b.box
+    end
+    return a.r < b.r
+  end)
+  return vim.list_slice(pool, 1, M.daily_size), weak
 end
 
 function M.topic(topic)

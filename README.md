@@ -4,7 +4,7 @@ Practise Neovim's keys the way you would learn a language: a short lesson,
 then exercises in a real buffer, your keystrokes against the shortest way,
 and spaced repetition so what you learn stays.
 
-- **28 topics, 133 exercises**: counts and lines, words, start and end of the
+- **29 topics, 138 exercises**: counts and lines, words, start and end of the
   line, find on the line, new lines and changes, operators, text objects,
   search, paragraphs and brackets, the dot, visual mode, registers and
   macros, undo / numbers / substitute — then **on real code** (Lua, Python,
@@ -17,7 +17,23 @@ and spaced repetition so what you learn stays.
   `Ctrl-n`), Ex ranges (`:2t4` `:5m0` `:2,4s` `:g/…/norm`), search patterns
   (`\v(\w+)` `\1` `&` `\zs`), registers in depth (`"A` `"0` `Ctrl-r =`),
   repeating (`&` `g&` `@:`), more text objects (`d2i(` `ci[` `di'` `ci<`
-  `da(`) and visual power (`Ctrl-v $A` `V:sort` `3>`).
+  `da(`) and visual power (`Ctrl-v $A` `V:sort` `3>`); and **katas**: small
+  real jobs that chain several commands.
+- **A placement test** (`:KeyDojoPlace`): one exercise per topic; the ones
+  you do well count as learned, so you start where you are.
+- **Keys you miss**: after a longer way the card names the keys the shortest
+  way used and yours didn't ("missed  counts: 4j"); Stats shows your weakest
+  key families, `:KeyDojoDrill keys` drills them.
+- **A clock that follows you**: 5 s (more for longer ways), then 1.6 × your
+  best time; Space p pauses it. `:KeyDojo 5|10|15` picks the session length.
+- **A 60-second sprint** (`:KeyDojoSprint`): fresh exercises back to back,
+  your best kept.
+- **Your real editing** (`track = true`): how much you use each key family in
+  your own files, this week against the last, and your j/k runs.
+- **Your own mappings** (`:KeyDojoMaps`): the description of one of your
+  leader mappings, you type its keys.
+- **Windows lab** (`:KeyDojoLab`): splits, files, the alternate file,
+  `:vimgrep`, `:cn`, `:cdo`, in a real tab with three scratch files.
 - **Fresh exercises**: made on the spot so a session isn't always the same
   text — a random spot to get to, or a word, line, parentheses or line end to
   change, on code snippets or **on the file you are in** (`:KeyDojoHere`).
@@ -92,6 +108,10 @@ the dot, then code, marks and power edits.
 | `:KeyDojoReview` | everything due |
 | `:KeyDojoDrill [code]` | more practice: the exercises you know least, and fresh ones (`code`: only the code topics) |
 | `:KeyDojoHere` | practise on the file you are in |
+| `:KeyDojoPlace` | placement test |
+| `:KeyDojoSprint` | 60 seconds of fresh exercises |
+| `:KeyDojoMaps` | quiz on your own leader mappings |
+| `:KeyDojoLab` | windows, files and quickfix in a real tab |
 | `:KeyDojoStats` | your progress |
 
 While practising (with your leader key): **Space h** hint (again for the
@@ -112,7 +132,8 @@ so it never looks like the cursor; edit exercises show the text you want.
   "dgrbrnl/keydojo",
   cmd = { "KeyDojo", "KeyDojoTopic", "KeyDojoReview", "KeyDojoDrill", "KeyDojoHere", "KeyDojoStats" },
   keys = { { "<Leader>zk", "<Cmd>KeyDojo<CR>", desc = "Practise vim keys" } },
-  opts = {}, -- file = progress file, daily_size = 10, remind = false, dim = 60
+  opts = {}, -- file, daily_size = 10, remind = false, track = false, dim = 60,
+             -- breathe = 1.6, timer = true, watch_first = true
 }
 ```
 

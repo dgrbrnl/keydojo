@@ -49,6 +49,22 @@ registers in depth, repeating and history, more text objects, visual power.
     Practise on the file you are in: get to marked spots and change
     marked words, lines and parentheses in the lines around the cursor.
 
+:KeyDojoPlace                                                  *:KeyDojoPlace*
+    A placement test: one exercise from each topic (its hardest). The
+    topics you do with ★★★ or ★★☆ count as learned (never lowered).
+
+:KeyDojoSprint                                                *:KeyDojoSprint*
+    60 seconds of fresh exercises, one after another: how many ★★★.
+
+:KeyDojoMaps                                                    *:KeyDojoMaps*
+    Your own leader mappings: their description is shown, you type the
+    keys (nothing runs). Spaced repetition like the rest.
+
+:KeyDojoLab                                                      *:KeyDojoLab*
+    Windows, files and the quickfix list in a real tab with three scratch
+    files: Ctrl-w v/s/l/o/c, :e, Ctrl-^, :sp, :vimgrep, :cn, :cdo. In the
+    lab: q quits, ? shows the answer, Enter next, r again.
+
 :KeyDojoStats                                                  *:KeyDojoStats*
     Streak, this week and the one before, how close to the shortest way
     you are, what is fluent, the last 12 weeks, each topic, the weakest.
@@ -136,6 +152,7 @@ j), "find" (l l l l), "words". A key coach can call it.
       daily_size = 10,  -- exercises in :KeyDojo
       remind = false,   -- true: once a day, say what is due
       dim = 60,         -- how much the editor behind is dimmed (0: off)
+      track = false,    -- count the key families you use in real editing
       breathe = 1.6,    -- seconds a breath of the target (false: still)
       timer = true,     -- a clock per exercise (false: none)
       watch_first = true, -- play a new exercise before your turn

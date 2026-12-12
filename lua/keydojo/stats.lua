@@ -100,6 +100,47 @@ function M.lines()
       { keys > 0 and ("  %3d%%"):format(math.floor(par / keys * 100 + 0.5)) or "     –", "Comment" },
     })
   end
+  -- the key families you leave out most when you take a longer way
+  local kf = require("keydojo.keys")
+  local weakest = kf.weakest(3)
+  if #weakest > 0 then
+    local segs = { { "  Weakest keys  ", "Comment" } }
+    for i, w in ipairs(weakest) do
+      segs[#segs + 1] = { ("%s %d%%"):format(kf.families[w[1]][1], math.floor(w[2] * 100 + 0.5)), "DiagnosticWarn" }
+      segs[#segs + 1] = { i < #weakest and " · " or "", "Comment" }
+    end
+    segs[#segs + 1] = { "   missed · :KeyDojoDrill keys", "Comment" }
+    add({ { "" } })
+    add(segs)
+  end
+  -- in your real editing: this week against the one before
+  local now_u, before_u = require("keydojo.usage").window(7), require("keydojo.usage").window(7, 7)
+  if next(now_u) then
+    local rows_u = {}
+    for f, c in pairs(now_u) do
+      if f ~= "runs" then
+        rows_u[#rows_u + 1] = { f, c }
+      end
+    end
+    table.sort(rows_u, function(a, b)
+      return a[2] > b[2]
+    end)
+    local segs = { { "  In your editing (week)  ", "Comment" } }
+    for i = 1, math.min(5, #rows_u) do
+      local f, c = rows_u[i][1], rows_u[i][2]
+      local diff = c - (before_u[f] or 0)
+      segs[#segs + 1] = { ("%s %d"):format(kf.families[f][1], c) }
+      segs[#segs + 1] = {
+        diff ~= 0 and (" (%+d)"):format(diff) or "",
+        diff > 0 and "DiagnosticOk" or "DiagnosticWarn",
+      }
+      segs[#segs + 1] = { " · ", "Comment" }
+    end
+    local runs, runs_before = now_u.runs or 0, before_u.runs or 0
+    segs[#segs + 1] = { ("j/k/h/l runs %d"):format(runs), runs <= runs_before and "DiagnosticOk" or "DiagnosticWarn" }
+    add(segs)
+  end
+
   -- the topics furthest from the shortest way: practise those
   local weak = {}
   for _, t in ipairs(session.topics()) do
