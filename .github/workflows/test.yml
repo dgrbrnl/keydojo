@@ -30,7 +30,10 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           version: latest
           args: --check lua plugin tests
-      - uses: NTBBloodbath/selene-action@v1.0.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          args: lua plugin tests
+      - name: selene
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download -R Kampfkarren/selene -p 'selene-light-*-linux.zip' -D /tmp/selene
+          unzip -q /tmp/selene/*.zip -d /tmp/selene && chmod +x /tmp/selene/selene
+          /tmp/selene/selene lua plugin tests
